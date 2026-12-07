@@ -5,3 +5,11 @@ python-docx
 google-genai
 pillow
 fpdf2
+streamlit
+pandas
+openpyxl
+python-docx
+google-genai
+pillow
+fpdf2
+pymupdf
