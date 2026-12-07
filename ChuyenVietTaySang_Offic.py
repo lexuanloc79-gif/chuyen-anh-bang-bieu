@@ -92,8 +92,8 @@ def create_word_bytes(rows, header_info):
 def ensure_vietnamese_font():
     font_path = "DejaVuSans.ttf"
     if not os.path.exists(font_path):
-        url = "https://github.com"
-        urllib.request.urlretrieve(url, font_path)
+        font_url = "".join(["https://github.com", "dejavu-fonts/raw/master/ttf/DejaVuSans.ttf"])
+        urllib.request.urlretrieve(font_url, font_path)
     return font_path
 
 def create_pdf_bytes(rows, header_info):
@@ -132,6 +132,12 @@ def create_pdf_bytes(rows, header_info):
             else:
                 row.cell("")
     return bytes(pdf.output())
+
+def render_download_buttons(df, all_rows, header_info):
+    c1, c2, c3 = st.columns(3)
+    c1.download_button("📥 Tải file Excel (.xlsx)", create_excel_bytes(df, header_info), "KetQua_DatDai.xlsx")
+    c2.download_button("📥 Tải file Word (.docx)", create_word_bytes(all_rows, header_info), "KetQua_DatDai.docx")
+    c3.download_button("📥 Tải file PDF (.pdf)", create_pdf_bytes(all_rows, header_info), "KetQua_DatDai.pdf")
 
 if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
     if not api_key:
@@ -180,10 +186,6 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             st.subheader("📊 Kết quả trích xuất")
             st.write(f"**Người Dẫn Đạc:** {header_info['nguoi_dan_dac']} | **Người Hiệp Thương:** {header_info['nguoi_hiep_thuong']}")
             st.dataframe(df, use_container_width=True)
-
-            col1, col2, col3 = st.columns(3)
-            with col1:
-                st.download_button("📥 Tải file Excel (.xlsx)", data=create_excel_bytes(df, header_info), file_name="KetQua_DatDai.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-            with col2:
-                st.download_button("📥 Tải file Word (.docx)", data=create_word_bytes(all_rows, header_info), file_name="KetQua_DatDai.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-            with col3:
+            render_download_buttons(df, all_rows, header_info)
+        except Exception as e:
+            st.error(f"❌ Có lỗi xảy ra: {e}")
