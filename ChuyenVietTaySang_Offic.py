@@ -221,7 +221,7 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             for idx, (item_label, img) in enumerate(pages_to_process):
                 status_box.info(f"🔄 Đang xử lý {idx+1}/{total}: **{item_label}**...")
                 img.thumbnail((1600, 1600))
-                        for idx, (item_label, img) in enumerate(pages_to_process):
+                for idx, (item_label, img) in enumerate(pages_to_process):
                 status_box.info(f"🔄 Đang xử lý {idx+1}/{total}: **{item_label}**...")
                 img.thumbnail((1600, 1600))
                 response = call_gemini_with_retry(client, img, prompt, status_box)
