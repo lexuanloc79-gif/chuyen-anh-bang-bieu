@@ -21,6 +21,7 @@ st.title("📄 Chuyển Ảnh & PDF Bảng Biểu Viết Tay Sang Excel / Word /
 
 default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
 api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password", help="Nhập mã API Key của bạn nếu chưa cấu hình sẵn trên hệ thống")
+
 with st.sidebar.expander("❓ Chưa có API Key? Xem hướng dẫn (Miễn phí)"):
     st.write("**Cách lấy mã miễn phí trong 1 phút:**")
     st.write("1. Truy cập trang: https://aistudio." + "google" + ".com/app/apikey")
@@ -28,7 +29,6 @@ with st.sidebar.expander("❓ Chưa có API Key? Xem hướng dẫn (Miễn phí
     st.write("3. Bấm nút màu xanh **Create API key** (Tạo khóa API).")
     st.write("4. Bấm **Copy** đoạn mã vừa tạo và dán vào ô **🔑 Mã Gemini API Key** ở phía trên.")
     st.caption("*(Lưu ý: Mỗi tài khoản Gmail được Google miễn phí khoảng 1.000 trang mỗi ngày).*")
-
 
 uploaded_files = st.file_uploader(
     "1. Chọn các file PDF hoặc Ảnh bảng biểu (có thể chọn nhiều file cùng lúc):",
@@ -58,48 +58,51 @@ def call_gemini_with_retry(client, img, prompt, status_box):
                 break
     raise last_error
 
-def create_excel_bytes(df, header_info):
+def create_excel_bytes(df, meta_lines):
     output = io.BytesIO()
+    start_row = len(meta_lines) + 1 if meta_lines else 0
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        df.to_excel(writer, index=False, startrow=3, sheet_name="DuLieu")
+        df.to_excel(writer, index=False, startrow=start_row, sheet_name="DuLieu")
         ws = writer.sheets["DuLieu"]
-        ws["A1"] = f"Người Dẫn Đạc: {header_info['nguoi_dan_dac']}"
-        ws["A2"] = f"Người Hiệp Thương: {header_info['nguoi_hiep_thuong']}"
+        for i, line in enumerate(meta_lines):
+            ws.cell(row=i + 1, column=1, value=line)
         yellow_fill = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
         red_font = Font(color="9C0006", bold=True)
-        for row_idx in range(5, len(df) + 5):
-            warn_val = ws.cell(row=row_idx, column=5).value
+        warn_col_idx = len(df.columns)
+        header_row_excel = start_row + 1
+        for row_idx in range(header_row_excel + 1, header_row_excel + len(df) + 1):
+            warn_val = ws.cell(row=row_idx, column=warn_col_idx).value
             if warn_val and str(warn_val).strip():
-                for col_idx in range(1, 6):
+                for col_idx in range(1, warn_col_idx + 1):
                     ws.cell(row=row_idx, column=col_idx).fill = yellow_fill
-                ws.cell(row=row_idx, column=5).font = red_font
-        for col_letter, width in {"A": 15, "B": 35, "C": 15, "D": 25, "E": 45}.items():
-            ws.column_dimensions[col_letter].width = width
+                ws.cell(row=row_idx, column=warn_col_idx).font = red_font
+        for col in ws.columns:
+            col_letter = col[0].column_letter
+            max_len = max((len(str(cell.value or "")) for cell in col), default=12)
+            ws.column_dimensions[col_letter].width = min(max(max_len + 4, 14), 45)
     return output.getvalue()
 
-def create_word_bytes(rows, header_info):
+def create_word_bytes(df, title_text, meta_lines):
     doc = Document()
-    doc.add_heading("BẢNG TỔNG HỢP DỮ LIỆU ĐẤT ĐAI", level=1)
-    doc.add_paragraph(f"Người Dẫn Đạc: {header_info['nguoi_dan_dac']}")
-    doc.add_paragraph(f"Người Hiệp Thương: {header_info['nguoi_hiep_thuong']}")
-    table = doc.add_table(rows=1, cols=5)
+    doc.add_heading(title_text or "BẢNG TỔNG HỢP DỮ LIỆU", level=1)
+    for line in meta_lines:
+        doc.add_paragraph(line)
+    cols = list(df.columns)
+    table = doc.add_table(rows=1, cols=len(cols))
     table.style = "Table Grid"
     hdr_cells = table.rows[0].cells
-    for i, h_text in enumerate(["Định Danh", "Chủ SD", "Đất HT", "Ghi chú", "Cảnh báo / Lỗi chính tả"]):
-        hdr_cells[i].text = h_text
-    for r in rows:
+    for i, col_name in enumerate(cols):
+        hdr_cells[i].text = str(col_name)
+    for _, row_data in df.iterrows():
         row_cells = table.add_row().cells
-        row_cells[0].text = str(r.get("dinh_danh", ""))
-        row_cells[1].text = str(r.get("chu_sd", ""))
-        row_cells[2].text = str(r.get("dat_ht", ""))
-        row_cells[3].text = str(r.get("ghi_chu", ""))
-        warn_text = str(r.get("canh_bao", "")).strip()
-        row_cells[4].text = warn_text
+        for i, col_name in enumerate(cols):
+            row_cells[i].text = str(row_data[col_name] if pd.notna(row_data[col_name]) else "")
+        warn_text = str(row_data[cols[-1]] if pd.notna(row_data[cols[-1]]) else "").strip()
         if warn_text:
             xml_str = chr(60) + 'w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/' + chr(62)
             for cell in row_cells:
                 cell._tc.get_or_add_tcPr().append(parse_xml(xml_str))
-            for paragraph in row_cells[4].paragraphs:
+            for paragraph in row_cells[-1].paragraphs:
                 for run in paragraph.runs:
                     run.font.color.rgb = RGBColor(156, 0, 6)
                     run.font.bold = True
@@ -114,49 +117,50 @@ def ensure_vietnamese_font():
         urllib.request.urlretrieve(url, font_path)
     return font_path
 
-def create_pdf_bytes(rows, header_info):
+def create_pdf_bytes(df, title_text, meta_lines):
     font_path = ensure_vietnamese_font()
     pdf = FPDF(orientation="L", unit="mm", format="A4")
     pdf.add_page()
     pdf.add_font("DejaVu", "", font_path)
     pdf.add_font("DejaVu", "B", font_path)
     
-    pdf.set_font("DejaVu", "B", 14)
-    pdf.cell(0, 10, "BẢNG TỔNG HỢP DỮ LIỆU ĐẤT ĐAI", new_x="LMARGIN", new_y="NEXT", align="C")
+    pdf.set_font("DejaVu", "B", 13)
+    pdf.cell(0, 10, title_text or "BẢNG TỔNG HỢP DỮ LIỆU", new_x="LMARGIN", new_y="NEXT", align="C")
     
-    pdf.set_font("DejaVu", "", 10)
-    pdf.cell(0, 6, f"Người Dẫn Đạc: {header_info['nguoi_dan_dac']}", new_x="LMARGIN", new_y="NEXT")
-    pdf.cell(0, 6, f"Người Hiệp Thương: {header_info['nguoi_hiep_thuong']}", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("DejaVu", "", 9)
+    for line in meta_lines:
+        pdf.cell(0, 5, line, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
 
-    col_widths = [30, 65, 30, 62, 90]
-    headers = ["Định Danh", "Chủ SD", "Đất HT", "Ghi chú", "Cảnh báo / Lỗi chính tả"]
+    cols = list(df.columns)
+    num_cols = len(cols)
+    usable_width = 277.0
+    col_widths = [usable_width / num_cols] * num_cols
+    font_size = 8 if num_cols <= 6 else (7 if num_cols <= 9 else 6)
     
-    pdf.set_font("DejaVu", "B", 9)
+    pdf.set_font("DejaVu", "B", font_size)
     pdf.set_fill_color(230, 230, 230)
-    with pdf.table(col_widths=col_widths, text_align="LEFT", line_height=6) as table:
+    with pdf.table(col_widths=col_widths, text_align="LEFT", line_height=5.5) as table:
         hdr_row = table.row()
-        for h in headers:
-            hdr_row.cell(h)
+        for h in cols:
+            hdr_row.cell(str(h))
         
-        pdf.set_font("DejaVu", "", 9)
-        for r in rows:
-            warn_text = str(r.get("canh_bao", "")).strip()
+        pdf.set_font("DejaVu", "", font_size)
+        for _, row_data in df.iterrows():
+            warn_text = str(row_data[cols[-1]] if pd.notna(row_data[cols[-1]]) else "").strip()
             row = table.row()
             if warn_text:
                 pdf.set_fill_color(255, 242, 204)
             else:
                 pdf.set_fill_color(255, 255, 255)
-            row.cell(str(r.get("dinh_danh", "")))
-            row.cell(str(r.get("chu_sd", "")))
-            row.cell(str(r.get("dat_ht", "")))
-            row.cell(str(r.get("ghi_chu", "")))
-            if warn_text:
-                pdf.set_text_color(156, 0, 6)
-                row.cell(warn_text)
-                pdf.set_text_color(0, 0, 0)
-            else:
-                row.cell("")
+            for i, col_name in enumerate(cols):
+                val = str(row_data[col_name] if pd.notna(row_data[col_name]) else "")
+                if i == num_cols - 1 and warn_text:
+                    pdf.set_text_color(156, 0, 6)
+                    row.cell(val)
+                    pdf.set_text_color(0, 0, 0)
+                else:
+                    row.cell(val)
                 
     return bytes(pdf.output())
 
@@ -175,14 +179,14 @@ def extract_images_from_uploads(files):
             items.append((f.name, img))
     return items
 
-def build_dataframe(rows):
-    df = pd.DataFrame(rows)
-    for col in ["dinh_danh", "chu_sd", "dat_ht", "ghi_chu", "canh_bao"]:
-        if col not in df.columns:
-            df[col] = ""
-    df = df[["dinh_danh", "chu_sd", "dat_ht", "ghi_chu", "canh_bao"]]
-    df.rename(columns={"dinh_danh": "Định Danh", "chu_sd": "Chủ SD", "dat_ht": "Đất HT", "ghi_chu": "Ghi chú", "canh_bao": "Cảnh báo / Lỗi chính tả"}, inplace=True)
-    return df
+def build_dynamic_dataframe(records, ordered_cols):
+    warn_col = "Cảnh báo / Kiểm tra chính tả"
+    final_cols = [c for c in ordered_cols if c != warn_col] + [warn_col]
+    df = pd.DataFrame(records)
+    for c in final_cols:
+        if c not in df.columns:
+            df[c] = ""
+    return df[final_cols]
 
 if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
     if not api_key:
@@ -190,8 +194,10 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
     elif not uploaded_files:
         st.warning("⚠️ Vui lòng tải lên ít nhất 1 file PDF hoặc Ảnh!")
     else:
-        all_rows = []
-        header_info = {"nguoi_dan_dac": "", "nguoi_hiep_thuong": ""}
+        all_records = []
+        ordered_columns = []
+        doc_title = ""
+        meta_lines = []
         progress_bar = st.progress(0)
         status_box = st.empty()
         live_table_box = st.empty()
@@ -204,45 +210,14 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             pages_to_process = extract_images_from_uploads(uploaded_files)
             total = len(pages_to_process)
 
-            prompt = 'Hãy đọc hình ảnh bảng kê viết tay tiếng Việt này, trích xuất dữ liệu và KIỂM TRA CHÍNH TẢ / DỮ LIỆU BẤT THƯỜNG thành JSON: {"nguoi_dan_dac": "", "nguoi_hiep_thuong": "", "danh_sach": [{"dinh_danh": "", "chu_sd": "", "dat_ht": "", "ghi_chu": "", "canh_bao": "Ghi rõ lỗi chính tả, chữ mờ khó đọc, sai ký hiệu đất hoặc SĐT thiếu/thừa số. Để trống nếu bình thường"}]}. Giữ nguyên số 0 đầu SĐT.'
+            prompt = (
+                'Hãy phân tích hình ảnh tài liệu/bảng biểu viết tay hoặc đánh máy này và trích xuất ĐÚNG THEO CẤU TRÚC CỘT GỐC trong hình thành JSON theo định dạng: '
+                '{"tieu_de": "Tiêu đề chính của bảng nếu có", "thong_tin_chung": ["Các dòng thông tin đầu trang ngoài bảng nếu có, ví dụ Người dẫn đạc: ..., Ngày tháng: ..."], '
+                '"ten_cac_cot": ["Tên chính xác cột 1 trong ảnh", "Tên cột 2", "..."], '
+                '"du_lieu": [{"Tên chính xác cột 1 trong ảnh": "giá trị", "Tên cột 2": "giá trị", "canh_bao": "Ghi rõ lỗi chính tả, chữ mờ khó đọc hoặc số liệu bất thường ở dòng này. Để trống nếu bình thường"}]}. '
+                'Lưu ý: Giữ nguyên tên các cột đúng như trong ảnh (nếu bảng không có tiêu đề cột thì đặt là Cột 1, Cột 2...), giữ nguyên số 0 ở đầu số điện thoại/mã số.'
+            )
 
             for idx, (item_label, img) in enumerate(pages_to_process):
                 status_box.info(f"🔄 Đang xử lý {idx+1}/{total}: **{item_label}**...")
                 img.thumbnail((1600, 1600))
-                response = call_gemini_with_retry(client, img, prompt, status_box)
-                data = json.loads(response.text)
-
-                if data.get("nguoi_dan_dac") and not header_info["nguoi_dan_dac"]:
-                    header_info["nguoi_dan_dac"] = data["nguoi_dan_dac"]
-                if data.get("nguoi_hiep_thuong") and not header_info["nguoi_hiep_thuong"]:
-                    header_info["nguoi_hiep_thuong"] = data["nguoi_hiep_thuong"]
-
-                for row in data.get("danh_sach", []):
-                    all_rows.append(row)
-
-                processed_count = idx + 1
-                progress_bar.progress(processed_count / total)
-                if all_rows:
-                    live_table_box.dataframe(build_dataframe(all_rows), use_container_width=True)
-
-                if idx < total - 1:
-                    time.sleep(1.5)
-
-            status_box.success(f"✅ Hoàn tất trích xuất toàn bộ {total}/{total} trang!")
-
-        except Exception as e:
-            status_box.error(f"⚠️ Dừng lại tại trang {processed_count + 1}/{total} do lỗi: {e}")
-        if all_rows:
-            live_table_box.empty()
-            df = build_dataframe(all_rows)
-            st.subheader(f"📊 Kết quả trích xuất ({processed_count}/{total} trang)")
-            st.write(f"**Người Dẫn Đạc:** {header_info['nguoi_dan_dac']} | **Người Hiệp Thương:** {header_info['nguoi_hiep_thuong']}")
-            st.dataframe(df, use_container_width=True)
-
-            col1, col2, col3 = st.columns(3)
-            with col1:
-                st.download_button("📥 Tải file Excel (.xlsx)", data=create_excel_bytes(df, header_info), file_name="KetQua_DatDai.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-            with col2:
-                st.download_button("📥 Tải file Word (.docx)", data=create_word_bytes(all_rows, header_info), file_name="KetQua_DatDai.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-            with col3:
-                st.download_button("📥 Tải file PDF (.pdf)", data=create_pdf_bytes(all_rows, header_info), file_name="KetQua_DatDai.pdf", mime="application/pdf")
