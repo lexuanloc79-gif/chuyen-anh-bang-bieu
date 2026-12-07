@@ -20,12 +20,12 @@ api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, t
 check_spell = st.sidebar.checkbox("🔍 Soi lỗi chính tả, SĐT & trùng lặp (tô vàng ở bản tải về)", value=True)
 uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF (văn bản hành chính, biên bản, bảng kê...):", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
 
-def call_gemini(client, part, prompt, box):
+def call_gemini(client, contents, box):
     last_err = None
-    for m in ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]:
+    for m in ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-3.5-flash"]:
         for i in range(5):
             try:
-                return client.models.generate_content(model=m, contents=[part, prompt], config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1))
+                return client.models.generate_content(model=m, contents=contents, config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1))
             except Exception as e:
                 last_err = e
                 if any(k in str(e) for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]):
@@ -144,7 +144,7 @@ def make_excel(docs, notes):
 def make_pdf(docs, notes):
     fp = "DejaVuSans.ttf"
     if not os.path.exists(fp):
-        urllib.request.urlretrieve("".join(["https://githubusercontent.com", "dejavu-fonts/dejavu-fonts/master/ttf/DejaVuSans.ttf"]), fp)
+        urllib.request.urlretrieve("".join(["https://github.com", "dejavu-fonts/raw/master/ttf/DejaVuSans.ttf"]), fp)
     pdf = FPDF("P", "mm", "A4")
     pdf.add_font("DejaVu", "", fp)
     pdf.add_font("DejaVu", "B", fp)
@@ -192,11 +192,24 @@ def make_pdf(docs, notes):
     return bytes(pdf.output())
 
 def audit_docs(client, docs, box):
-    box.info("🔍 Bước 2/2: Đang rà soát siêu kỹ lỗi chính tả, SĐT, CCCD, ký hiệu đất và trùng mã...")
-    audit_prompt = "Bạn là chuyên gia thẩm định văn bản hành chính và hồ sơ đất đai tiếng Việt cực kỳ khắt khe. Kiểm tra từng từ, từng con số trong JSON dưới đây và điền chi tiết mọi lỗi phát hiện được vào 'ghi_chu_loi' (với đoạn văn/tiêu đề) hoặc phần tử cuối mỗi hàng (với bảng). Soi kỹ: 1. Sai chính tả tiếng Việt (sai dấu hỏi/ngã, sai phụ âm l/n, s/x, tr/ch, r/d/gi, thiếu dấu), chữ viết đè gạch xóa, chữ mờ. 2. Trùng mã định danh/số thửa trong cùng bảng. 3. SĐT VN phải đủ 10 số, đúng đầu số 03/05/07/08/09 (báo rõ nếu thừa/thiếu số, sai đầu số hoặc trống). 4. CCCD đủ 12 số (bắt đầu bằng 0), mã loại đất chuẩn (ONT, ODT, CLN, LUC, BHK, HNK, NTS, RSX...). GIỮ NGUYÊN 100% nội dung gốc, chỉ ghi lỗi vào trường ghi chú (để trống \"\" nếu chuẩn). JSON:\n" + json.dumps({"tai_lieu": docs}, ensure_ascii=False)
-    res = call_gemini(client, "Rà soát lỗi văn bản", audit_prompt, box)
-    audited = json.loads(res.text)
-    return audited["tai_lieu"] if (isinstance(audited, dict) and isinstance(audited.get("tai_lieu"), list)) else docs
+    audited_docs = []
+    for idx, d in enumerate(docs, 1):
+        box.info(f"🔍 Bước 2/2: Đang soi từng chữ & số liệu của Tài liệu {idx}/{len(docs)}...")
+        audit_prompt = (
+            "Bạn là biên tập viên chính tả và chuyên gia thẩm định hồ sơ đất đai tiếng Việt cực kỳ khắt khe. "
+            "Hãy rà soát từng từ, từng con số trong JSON tài liệu dưới đây và điền chi tiết TẤT CẢ lỗi phát hiện được vào trường 'ghi_chu_loi' (với đoạn văn/tiêu đề) hoặc phần tử cuối cùng của mỗi hàng (với bảng biểu — nhớ đảm bảo độ dài mỗi hàng bằng số cột + 1). "
+            "BẮT BUỘC soi kỹ 5 lỗi sau:\n"
+            "1. Lỗi chính tả tiếng Việt: sai dấu hỏi/ngã, sai phụ âm đầu (l/n, s/x, tr/ch, r/d/gi, c/k/q), viết thiếu dấu (ví dụ 'Hoc -> Học', 'đắt -> đất'), lặp từ, sai ngữ pháp hoặc từ ngữ tối nghĩa.\n"
+            "2. Trùng lặp dữ liệu: trùng mã định danh / số thửa / STT trong cùng bảng (ghi rõ 'Trùng mã ... phía trên').\n"
+            "3. Số điện thoại: SĐT di động VN phải đủ 10 số và đúng đầu số phổ biến 03, 05, 07, 08, 09 (báo rõ nếu thừa/thiếu số, sai đầu số như 099, hoặc thiếu SĐT).\n"
+            "4. CCCD & Ký hiệu đất: CCCD phải đủ 12 số (bắt đầu bằng 0), mã loại đất đúng quy định (ONT, ODT, CLN, LUC, BHK, HNK, NTS, RSX...).\n"
+            "5. GIỮ NGUYÊN 100% nội dung gốc trong 'noi_dung' và các cột dữ liệu, chỉ ghi lỗi vào trường ghi chú (để trống \"\" nếu hoàn toàn đúng).\n"
+            "Dữ liệu cần kiểm tra:\n" + json.dumps(d, ensure_ascii=False)
+        )
+        res = call_gemini(client, [audit_prompt], box)
+        parsed = json.loads(res.text)
+        audited_docs.append(parsed if (isinstance(parsed, dict) and "khoi_noi_dung" in parsed) else d)
+    return audited_docs
 
 if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primary"):
     if not api_key:
@@ -214,7 +227,7 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
                 part = types.Part.from_bytes(data=f.getvalue(), mime_type="application/pdf") if f.name.lower().endswith(".pdf") else Image.open(f)
                 if not isinstance(part, types.Part):
                     part.thumbnail((2000, 2000))
-                res = call_gemini(client, part, prompt, box)
+                res = call_gemini(client, [part, prompt], box)
                 raw = json.loads(res.text)
                 items = raw if isinstance(raw, list) else [raw]
                 for it in items:
@@ -247,13 +260,3 @@ if st.session_state.get("smart_docs"):
                     vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
                     rn = str(vals[len(cols)]).strip() if len(vals) > len(cols) else ""
                     if rn:
-                        err_summary.append({"Tài liệu": f"Phần {i}", "Nội dung": " | ".join(str(x) for x in vals[:len(cols)]), "Lỗi phát hiện": rn})
-            elif str(b.get("ghi_chu_loi", "")).strip():
-                err_summary.append({"Tài liệu": f"Phần {i}", "Nội dung": str(b.get("noi_dung", ""))[:80] + "...", "Lỗi phát hiện": str(b["ghi_chu_loi"]).strip()})
-
-    if check_spell:
-        if err_summary:
-            st.subheader(f"⚠️ Danh sách {len(err_summary)} lỗi chính tả / số liệu cần lưu ý")
-            st.dataframe(pd.DataFrame(err_summary), use_container_width=True)
-        else:
-            st.info("✅ Không phát hiện lỗi chính tả hay số liệu bất thường nào.")
