@@ -215,6 +215,13 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             st.subheader("📊 Kết quả trích xuất")
             st.write(f"**Người Dẫn Đạc:** {header_info['nguoi_dan_dac']} | **Người Hiệp Thương:** {header_info['nguoi_hiep_thuong']}")
             st.dataframe(df, use_container_width=True)
-
             col1, col2, col3 = st.columns(3)
             with col1:
+                st.download_button("📥 Tải file Excel (.xlsx)", data=create_excel_bytes(df, header_info), file_name="KetQua_DatDai.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            with col2:
+                st.download_button("📥 Tải file Word (.docx)", data=create_word_bytes(all_rows, header_info), file_name="KetQua_DatDai.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+            with col3:
+                st.download_button("📥 Tải file PDF (.pdf)", data=create_pdf_bytes(all_rows, header_info), file_name="KetQua_DatDai.pdf", mime="application/pdf")
+
+            except Exception as e:
+                st.error(f"❌ Có lỗi xảy ra: {e}")
