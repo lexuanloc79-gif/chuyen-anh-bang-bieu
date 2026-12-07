@@ -221,3 +221,62 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             for idx, (item_label, img) in enumerate(pages_to_process):
                 status_box.info(f"🔄 Đang xử lý {idx+1}/{total}: **{item_label}**...")
                 img.thumbnail((1600, 1600))
+                        for idx, (item_label, img) in enumerate(pages_to_process):
+                status_box.info(f"🔄 Đang xử lý {idx+1}/{total}: **{item_label}**...")
+                img.thumbnail((1600, 1600))
+                response = call_gemini_with_retry(client, img, prompt, status_box)
+                data = json.loads(response.text)
+
+                if data.get("tieu_de") and not doc_title:
+                    doc_title = str(data["tieu_de"]).strip()
+                for m in data.get("thong_tin_chung", []):
+                    m_str = str(m).strip()
+                    if m_str and m_str not in meta_lines:
+                        meta_lines.append(m_str)
+
+                for c in data.get("ten_cac_cot", []):
+                    c_str = str(c).strip()
+                    if c_str and c_str not in ordered_columns:
+                        ordered_columns.append(c_str)
+
+                for row in data.get("du_lieu", []):
+                    clean_row = {}
+                    for k, v in row.items():
+                        if k == "canh_bao":
+                            clean_row["Cảnh báo / Kiểm tra chính tả"] = v
+                        else:
+                            k_str = str(k).strip()
+                            if k_str not in ordered_columns:
+                                ordered_columns.append(k_str)
+                            clean_row[k_str] = v
+                    all_records.append(clean_row)
+
+                processed_count = idx + 1
+                progress_bar.progress(processed_count / total)
+                if all_records:
+                    live_table_box.dataframe(build_dynamic_dataframe(all_records, ordered_columns), use_container_width=True)
+
+                if idx < total - 1:
+                    time.sleep(1.5)
+
+            status_box.success(f"✅ Hoàn tất trích xuất toàn bộ {total}/{total} trang!")
+
+        except Exception as e:
+            status_box.error(f"⚠️ Dừng lại tại trang {processed_count + 1}/{total} do lỗi: {e}")
+
+        if all_records:
+            live_table_box.empty()
+            df = build_dynamic_dataframe(all_records, ordered_columns)
+            st.subheader(f"📊 {doc_title or 'Kết quả trích xuất'} ({processed_count}/{total} trang)")
+            if meta_lines:
+                st.write(" | ".join(meta_lines))
+            st.dataframe(df, use_container_width=True)
+
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.download_button("📥 Tải file Excel (.xlsx)", data=create_excel_bytes(df, meta_lines), file_name="KetQua_TrichXuat.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            with col2:
+                st.download_button("📥 Tải file Word (.docx)", data=create_word_bytes(df, doc_title, meta_lines), file_name="KetQua_TrichXuat.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+            with col3:
+                st.download_button("📥 Tải file PDF (.pdf)", data=create_pdf_bytes(df, doc_title, meta_lines), file_name="KetQua_TrichXuat.pdf", mime="application/pdf")
+
