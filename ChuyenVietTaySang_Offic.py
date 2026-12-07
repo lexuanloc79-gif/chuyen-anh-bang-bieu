@@ -1,3 +1,103 @@
+import streamlit as st
+import os, json, time, io, urllib.request
+import pandas as pd
+from docx import Document
+from docx.shared import RGBColor, Pt
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls
+from openpyxl.styles import PatternFill, Font
+from fpdf import FPDF
+from google import genai
+from google.genai import types
+from PIL import Image
+
+st.set_page_config(page_title="Số Hóa Nguyên Văn Ảnh & PDF", page_icon="📄", layout="wide")
+st.title("📄 Số Hóa Nguyên Văn Tài Liệu (Chữ In + Chữ Viết Tay + Bảng Biểu)")
+
+default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
+api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password")
+check_spell = st.sidebar.checkbox("🔍 Bật tô vàng & ghi chú kiểm tra lỗi chính tả", value=True)
+merge_same = st.sidebar.checkbox("🔗 Tự động gộp các trang / văn bản giống nhau", value=True)
+uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF cần đọc nguyên văn:", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
+
+def call_gemini(client, part, prompt, box):
+    last_err = None
+    for m in ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]:
+        for i in range(5):
+            try:
+                return client.models.generate_content(model=m, contents=[part, prompt], config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1))
+            except Exception as e:
+                last_err = e
+                if any(k in str(e) for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]):
+                    box.warning(f"⏳ Máy chủ bận ({m}), thử lại sau {5*(i+1)}s ({i+1}/5)...")
+                    time.sleep(5 * (i + 1))
+                    continue
+                break
+    raise last_err
+
+def merge_similar_blocks(blocks):
+    merged = []
+    seen_texts = set()
+    for b in blocks:
+        t = b.get("loai", "doan_van")
+        if t == "bang" and b.get("cot"):
+            cols = [str(c).strip() for c in b["cot"]]
+            norm_cols = [c.lower() for c in cols]
+            prev_tbl = next((x for x in reversed(merged) if x.get("loai") == "bang"), None)
+            if prev_tbl and [str(c).strip().lower() for c in prev_tbl.get("cot", [])] == norm_cols:
+                prev_tbl["hang"].extend(b.get("hang", []))
+            else:
+                merged.append({"loai": "bang", "cot": cols, "hang": list(b.get("hang", []))})
+        else:
+            txt = str(b.get("noi_dung", "")).strip()
+            if not txt:
+                continue
+            key = txt.lower()
+            if key not in seen_texts:
+                seen_texts.add(key)
+                merged.append(b)
+    return merged
+
+def make_word(blocks, notes):
+    doc = Document()
+    doc.styles["Normal"].font.name, doc.styles["Normal"].font.size = "Times New Roman", Pt(12)
+    for b in blocks:
+        t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
+        if t == "tieu_de":
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            r = p.add_run(str(b.get("noi_dung", "")))
+            r.bold, r.font.size = True, Pt(13)
+        elif t == "bang" and b.get("cot"):
+            cols, rows = b["cot"], b.get("hang", [])
+            hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else [])
+            tbl = doc.add_table(rows=1, cols=len(hdrs))
+            tbl.style = "Table Grid"
+            for i, h in enumerate(hdrs):
+                tbl.rows[0].cells[i].paragraphs[0].add_run(str(h)).bold = True
+            for r in rows:
+                cells = tbl.add_row().cells
+                vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+                for i in range(len(cols)):
+                    cells[i].text = str(vals[i]) if i < len(vals) else ""
+                if notes:
+                    rn = str(vals[len(cols)]) if len(vals) > len(cols) else ""
+                    cells[-1].text = rn
+                    if rn.strip():
+                        for c in cells:
+                            c._tc.get_or_add_tcPr().append(parse_xml('<w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/>'))
+                        for run in cells[-1].paragraphs[0].runs:
+                            run.font.color.rgb, run.bold = RGBColor(156, 0, 6), True
+            doc.add_paragraph()
+        else:
+            p = doc.add_paragraph(str(b.get("noi_dung", "")))
+            if notes and note:
+                rn = p.add_run(f"  [⚠️ Kiểm tra: {note}]")
+                rn.font.color.rgb, rn.italic = RGBColor(156, 0, 6), True
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
 def make_excel(blocks, notes):
     out = io.BytesIO()
     with pd.ExcelWriter(out, engine="openpyxl") as w:
