@@ -16,14 +16,14 @@ st.set_page_config(page_title="Số Hóa Nguyên Văn Ảnh & PDF Sang Word / Ex
 st.title("📄 Số Hóa Nguyên Văn Tài Liệu (Chữ In + Chữ Viết Tay + Bảng Biểu)")
 
 default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
-api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password", help="Nhập mã API Key của bạn nếu chưa cấu hình sẵn trên hệ thống")
-check_spell = st.sidebar.checkbox("🔍 Bật tô vàng & ghi chú kiểm tra lỗi chính tả / số liệu bất thường", value=True)
+api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password")
+check_spell = st.sidebar.checkbox("🔍 Bật tô vàng & ghi chú kiểm tra lỗi chính tả", value=True)
 uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF cần đọc và chép lại nguyên văn:", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
 
 def call_gemini_with_retry(client, content_part, prompt, status_box):
-    models_to_try = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]
+    models = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]
     last_error = None
-    for model_name in models_to_try:
+    for model_name in models:
         for attempt in range(5):
             try:
                 return client.models.generate_content(
@@ -33,10 +33,9 @@ def call_gemini_with_retry(client, content_part, prompt, status_box):
                 )
             except Exception as e:
                 last_error = e
-                err_str = str(e)
-                if "503" in err_str or "429" in err_str or "UNAVAILABLE" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                if any(k in str(e) for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]):
                     wait_sec = 5 * (attempt + 1)
-                    status_box.warning(f"⏳ Máy chủ bận ({model_name}), tự động thử lại sau {wait_sec}s ({attempt+1}/5)...")
+                    status_box.warning(f"⏳ Máy chủ bận ({model_name}), thử lại sau {wait_sec}s ({attempt+1}/5)...")
                     time.sleep(wait_sec)
                     continue
                 break
@@ -72,9 +71,8 @@ def create_word_bytes(blocks, show_notes):
                         row_note = str(r_vals[len(cols)]) if len(r_vals) > len(cols) else ""
                         row_cells[-1].text = row_note
                         if row_note.strip():
-                            xml_str = '<w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/>'
                             for cell in row_cells:
-                                cell._tc.get_or_add_tcPr().append(parse_xml(xml_str))
+                                cell._tc.get_or_add_tcPr().append(parse_xml('<w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/>'))
                             for run in row_cells[-1].paragraphs[0].runs:
                                 run.font.color.rgb = RGBColor(156, 0, 6)
                                 run.bold = True
@@ -96,10 +94,9 @@ def create_excel_bytes(blocks, show_notes):
         if "Sheet" in writer.book.sheetnames:
             del writer.book["Sheet"]
         curr_row = 1
-        yellow_fill = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
-        header_fill = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
-        red_font = Font(color="9C0006", bold=True)
-        bold_font = Font(bold=True)
+        y_fill = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
+        h_fill = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
+        r_font, b_font = Font(color="9C0006", bold=True), Font(bold=True)
         for b in blocks:
             b_type = b.get("loai", "doan_van")
             note = str(b.get("ghi_chu_loi", "")).strip()
@@ -108,47 +105,39 @@ def create_excel_bytes(blocks, show_notes):
                 if cols:
                     all_cols = cols + (["Kiểm tra / Ghi chú"] if show_notes else [])
                     for c_idx, h in enumerate(all_cols, start=1):
-                        cell = ws.cell(row=curr_row, column=c_idx, value=str(h))
-                        cell.font = bold_font
-                        cell.fill = header_fill
+                        c = ws.cell(row=curr_row, column=c_idx, value=str(h))
+                        c.font, c.fill = b_font, h_fill
                     curr_row += 1
                     for r in rows:
                         r_vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
                         row_note = str(r_vals[len(cols)]) if len(r_vals) > len(cols) else ""
                         for c_idx in range(len(cols)):
-                            cell = ws.cell(row=curr_row, column=c_idx + 1, value=str(r_vals[c_idx]) if c_idx < len(r_vals) else "")
+                            c = ws.cell(row=curr_row, column=c_idx + 1, value=str(r_vals[c_idx]) if c_idx < len(r_vals) else "")
                             if show_notes and row_note.strip():
-                                cell.fill = yellow_fill
+                                c.fill = y_fill
                         if show_notes:
-                            n_cell = ws.cell(row=curr_row, column=len(cols) + 1, value=row_note)
+                            nc = ws.cell(row=curr_row, column=len(cols) + 1, value=row_note)
                             if row_note.strip():
-                                n_cell.fill = yellow_fill
-                                n_cell.font = red_font
+                                nc.fill, nc.font = y_fill, r_font
                         curr_row += 1
                     curr_row += 1
             else:
-                cell = ws.cell(row=curr_row, column=1, value=str(b.get("noi_dung", "")))
+                c = ws.cell(row=curr_row, column=1, value=str(b.get("noi_dung", "")))
                 if b_type == "tieu_de":
-                    cell.font = bold_font
+                    c.font = b_font
                 if show_notes and note:
-                    n_cell = ws.cell(row=curr_row, column=2, value=f"⚠️ {note}")
-                    n_cell.font = red_font
-                    n_cell.fill = yellow_fill
+                    nc = ws.cell(row=curr_row, column=2, value=f"⚠️ {note}")
+                    nc.font, nc.fill = r_font, y_fill
                 curr_row += 1
         for col in ws.columns:
             max_len = max((len(str(c.value or "")) for c in col), default=12)
             ws.column_dimensions[col[0].column_letter].width = min(max(max_len + 4, 15), 55)
     return output.getvalue()
 
-def ensure_vietnamese_font():
+def create_pdf_bytes(blocks, show_notes):
     font_path = "DejaVuSans.ttf"
     if not os.path.exists(font_path):
-        font_url = "".join(["https://github.com", "/dejavu-fonts/dejavu-fonts/raw/master/ttf/DejaVuSans.ttf"])
-        urllib.request.urlretrieve(font_url, font_path)
-    return font_path
-
-def create_pdf_bytes(blocks, show_notes):
-    font_path = ensure_vietnamese_font()
+        urllib.request.urlretrieve("https://github.com", font_path)
     pdf = FPDF(orientation="P", unit="mm", format="A4")
     pdf.add_page()
     pdf.add_font("DejaVu", "", font_path)
@@ -198,3 +187,10 @@ if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="pr
         st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
     elif not uploaded_files:
         st.warning("⚠️ Vui lòng tải lên ít nhất 1 file ảnh hoặc PDF!")
+    else:
+        try:
+            client = genai.Client(api_key=api_key)
+            all_blocks = []
+            total = len(uploaded_files)
+            progress_bar = st.progress(0)
+            status_box = st.empty()
