@@ -17,6 +17,13 @@ st.title("📄 Số Hóa Nguyên Văn & Kiểm Tra Lỗi Tài Liệu (Word / Exc
 
 default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
 api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password")
+with st.sidebar.expander("💡 Hướng dẫn lấy mã Gemini API Key miễn phí"):
+    st.markdown(
+        "1. Truy cập [Google AI Studio](https://google.com) và đăng nhập tài khoản Google.\n"
+        "2. Nhấn nút **Create API key** (Tạo khóa API).\n"
+        "3. Sao chép đoạn mã bắt đầu bằng `AIza...` và dán vào ô phía trên."
+    )
+
 check_spell = st.sidebar.checkbox("🔍 Soi lỗi chính tả, SĐT & trùng lặp (tô vàng ở bản tải về)", value=True)
 uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF (văn bản hành chính, biên bản, bảng kê...):", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
 
