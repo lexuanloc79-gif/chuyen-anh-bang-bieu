@@ -74,7 +74,6 @@ def make_word(blocks, notes):
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
-
 def make_excel(blocks, notes):
     out = io.BytesIO()
     with pd.ExcelWriter(out, engine="openpyxl") as w:
@@ -121,7 +120,7 @@ def make_excel(blocks, notes):
 def make_pdf(blocks, notes):
     fp = "DejaVuSans.ttf"
     if not os.path.exists(fp):
-        urllib.request.urlretrieve("".join(["https://github.com", "dejavu-fonts/raw/master/ttf/DejaVuSans.ttf"]), fp)
+        urllib.request.urlretrieve("".join(["https://githubusercontent.com", "dejavu-fonts/dejavu-fonts/master/ttf/DejaVuSans.ttf"]), fp)
     pdf = FPDF("P", "mm", "A4")
     pdf.add_page()
     pdf.add_font("DejaVu", "", fp)
@@ -188,3 +187,37 @@ if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="pr
                     if isinstance(it, dict) and "khoi_noi_dung" in it:
                         all_blocks.extend(it["khoi_noi_dung"])
                     elif isinstance(it, dict) and "loai" in it:
+                        all_blocks.append(it)
+                pbar.progress((idx + 1) / total)
+                if idx < total - 1:
+                    time.sleep(1.5)
+            st.session_state["blocks"] = all_blocks
+            box.success("✅ Đã đọc và tái tạo nguyên văn toàn bộ tài liệu!")
+        except Exception as e:
+            st.error(f"❌ Có lỗi xảy ra: {e}")
+
+if st.session_state.get("blocks"):
+    blks = st.session_state["blocks"]
+    st.subheader("📄 Xem trước nội dung đã số hóa theo đúng bản gốc")
+    for b in blks:
+        t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
+        if t == "tieu_de":
+            st.markdown(f"### {b.get('noi_dung', '')}")
+        elif t == "bang" and b.get("cot"):
+            cols, rows = b["cot"], b.get("hang", [])
+            hdrs = cols + (["Kiểm tra / Ghi chú"] if check_spell else [])
+            nrows = []
+            for r in rows:
+                vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+                row_data = [str(vals[i]) if i < len(vals) else "" for i in range(len(cols))]
+                if check_spell:
+                    row_data.append(str(vals[len(cols)]) if len(vals) > len(cols) else "")
+                nrows.append(row_data)
+            st.dataframe(pd.DataFrame(nrows, columns=hdrs), use_container_width=True)
+        else:
+            txt = str(b.get("noi_dung", ""))
+            st.markdown(f"{txt}  :red[*(⚠️ Kiểm tra: {note})*]") if (check_spell and note) else st.write(txt)
+    c1, c2, c3 = st.columns(3)
+    c1.download_button("📥 Tải file Word (.docx)", make_word(blks, check_spell), "VanBan_NguyenVan.docx")
+    c2.download_button("📥 Tải file Excel (.xlsx)", make_excel(blks, check_spell), "VanBan_NguyenVan.xlsx")
+    c3.download_button("📥 Tải file PDF (.pdf)", make_pdf(blks, check_spell), "VanBan_NguyenVan.pdf")
