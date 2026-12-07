@@ -1,79 +1,3 @@
-import streamlit as st
-import os, json, time, io, urllib.request
-import pandas as pd
-from docx import Document
-from docx.shared import RGBColor, Pt
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import parse_xml
-from docx.oxml.ns import nsdecls
-from openpyxl.styles import PatternFill, Font
-from fpdf import FPDF
-from google import genai
-from google.genai import types
-from PIL import Image
-
-st.set_page_config(page_title="Số Hóa Nguyên Văn Ảnh & PDF", page_icon="📄", layout="wide")
-st.title("📄 Số Hóa Nguyên Văn Tài Liệu (Chữ In + Chữ Viết Tay + Bảng Biểu)")
-
-default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
-api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password")
-check_spell = st.sidebar.checkbox("🔍 Bật tô vàng & ghi chú kiểm tra lỗi chính tả", value=True)
-uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF cần đọc nguyên văn:", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
-
-def call_gemini(client, part, prompt, box):
-    last_err = None
-    for m in ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]:
-        for i in range(5):
-            try:
-                return client.models.generate_content(model=m, contents=[part, prompt], config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1))
-            except Exception as e:
-                last_err = e
-                if any(k in str(e) for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]):
-                    box.warning(f"⏳ Máy chủ bận ({m}), thử lại sau {5*(i+1)}s ({i+1}/5)...")
-                    time.sleep(5 * (i + 1))
-                    continue
-                break
-    raise last_err
-
-def make_word(blocks, notes):
-    doc = Document()
-    doc.styles["Normal"].font.name, doc.styles["Normal"].font.size = "Times New Roman", Pt(12)
-    for b in blocks:
-        t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
-        if t == "tieu_de":
-            p = doc.add_paragraph()
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            r = p.add_run(str(b.get("noi_dung", "")))
-            r.bold, r.font.size = True, Pt(13)
-        elif t == "bang" and b.get("cot"):
-            cols, rows = b["cot"], b.get("hang", [])
-            hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else [])
-            tbl = doc.add_table(rows=1, cols=len(hdrs))
-            tbl.style = "Table Grid"
-            for i, h in enumerate(hdrs):
-                tbl.rows[0].cells[i].paragraphs[0].add_run(str(h)).bold = True
-            for r in rows:
-                cells = tbl.add_row().cells
-                vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
-                for i in range(len(cols)):
-                    cells[i].text = str(vals[i]) if i < len(vals) else ""
-                if notes:
-                    rn = str(vals[len(cols)]) if len(vals) > len(cols) else ""
-                    cells[-1].text = rn
-                    if rn.strip():
-                        for c in cells:
-                            c._tc.get_or_add_tcPr().append(parse_xml('<w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/>'))
-                        for run in cells[-1].paragraphs[0].runs:
-                            run.font.color.rgb, run.bold = RGBColor(156, 0, 6), True
-            doc.add_paragraph()
-        else:
-            p = doc.add_paragraph(str(b.get("noi_dung", "")))
-            if notes and note:
-                rn = p.add_run(f"  [⚠️ Kiểm tra: {note}]")
-                rn.font.color.rgb, rn.italic = RGBColor(156, 0, 6), True
-    out = io.BytesIO()
-    doc.save(out)
-    return out.getvalue()
 def make_excel(blocks, notes):
     out = io.BytesIO()
     with pd.ExcelWriter(out, engine="openpyxl") as w:
@@ -172,7 +96,7 @@ if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="pr
             client = genai.Client(api_key=api_key)
             all_blocks, total = [], len(uploaded_files)
             pbar, box = st.progress(0), st.empty()
-            prompt = 'Hãy đọc và chép lại NGUYÊN VĂN 100% toàn bộ nội dung trong tài liệu/hình ảnh tiếng Việt này theo đúng thứ tự từ trên xuống dưới, từ trái sang phải (bao gồm CẢ chữ đánh máy/chữ in lẫn chữ viết tay điền thêm, quốc hiệu, tiêu đề, căn cứ, nội dung văn bản, bảng biểu và phần ký tên). KHÔNG tóm tắt, KHÔNG lược bỏ chữ nào, giữ nguyên số 0 ở đầu SĐT/CCCD/mã số. Trả về JSON: {"khoi_noi_dung": [{"loai": "tieu_de", "noi_dung": "Tiêu đề / Quốc hiệu", "ghi_chu_loi": ""}, {"loai": "doan_van", "noi_dung": "Nguyên văn đoạn chữ in hoặc viết tay", "ghi_chu_loi": "Ghi lỗi chính tả/chữ mờ nếu có"}, {"loai": "bang", "cot": ["Cột 1", "Cột 2"], "hang": [["giá trị 1", "giá trị 2", "ghi chú lỗi hàng này nếu có"]]}]}'
+            prompt = 'Hãy đọc và chép lại NGUYÊN VĂN 100% toàn bộ nội dung trong tài liệu/hình ảnh tiếng Việt này theo đúng thứ tự từ trên xuống dưới (bao gồm CẢ chữ đánh máy lẫn chữ viết tay, quốc hiệu, tiêu đề, căn cứ, nội dung, bảng biểu và chữ ký). Đồng thời KIỂM TRA CHÍNH TẢ VÀ DỮ LIỆU BẤT THƯỜNG thật kỹ (lỗi sai chính tả tiếng Việt, chữ viết tay mờ/tẩy xóa khó đọc, sai ký hiệu loại đất, SĐT thiếu/thừa số, CCCD không đủ 12 số, sai lệch số liệu). Giữ nguyên số 0 ở đầu SĐT/CCCD. Trả về JSON: {"khoi_noi_dung": [{"loai": "tieu_de", "noi_dung": "Tiêu đề / Quốc hiệu", "ghi_chu_loi": ""}, {"loai": "doan_van", "noi_dung": "Nguyên văn đoạn chữ in hoặc viết tay", "ghi_chu_loi": "Ghi rõ lỗi chính tả/số liệu bất thường nếu có, để trống nếu chuẩn"}, {"loai": "bang", "cot": ["Cột 1", "Cột 2"], "hang": [["giá trị 1", "giá trị 2", "Ghi rõ lỗi chính tả/ký hiệu đất/SĐT/CCCD hàng này nếu có, để trống nếu bình thường"]]}]}'
             for idx, f in enumerate(uploaded_files):
                 box.info(f"🔄 Đang đọc nguyên văn file {idx+1}/{total}: **{f.name}**...")
                 part = types.Part.from_bytes(data=f.getvalue(), mime_type="application/pdf") if f.name.lower().endswith(".pdf") else Image.open(f)
@@ -181,7 +105,7 @@ if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="pr
                 res = call_gemini(client, part, prompt, box)
                 raw = json.loads(res.text)
                 items = raw if isinstance(raw, list) else [raw]
-                if total > 1:
+                if total > 1 and not merge_same:
                     all_blocks.append({"loai": "tieu_de", "noi_dung": f"--- TỆP: {f.name} ---", "ghi_chu_loi": ""})
                 for it in items:
                     if isinstance(it, dict) and "khoi_noi_dung" in it:
@@ -191,7 +115,7 @@ if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="pr
                 pbar.progress((idx + 1) / total)
                 if idx < total - 1:
                     time.sleep(1.5)
-            st.session_state["blocks"] = all_blocks
+            st.session_state["blocks"] = merge_similar_blocks(all_blocks) if merge_same else all_blocks
             box.success("✅ Đã đọc và tái tạo nguyên văn toàn bộ tài liệu!")
         except Exception as e:
             st.error(f"❌ Có lỗi xảy ra: {e}")
