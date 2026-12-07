@@ -259,7 +259,7 @@ if st.session_state.get("smart_docs"):
                 for r in b.get("hang", []):
                     vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
                     rn = str(vals[len(cols)]).strip() if len(vals) > len(cols) else ""
-                        if rn:
+                    if rn:
                         err_summary.append({"Tài liệu": f"Phần {i}", "Nội dung": " | ".join(str(x) for x in vals[:len(cols)]), "Lỗi phát hiện": rn})
             elif str(b.get("ghi_chu_loi", "")).strip():
                 err_summary.append({"Tài liệu": f"Phần {i}", "Nội dung": str(b.get("noi_dung", ""))[:90], "Lỗi phát hiện": str(b["ghi_chu_loi"]).strip()})
