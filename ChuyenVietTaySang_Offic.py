@@ -21,6 +21,16 @@ st.title("📄 Chuyển Ảnh & PDF Bảng Biểu Viết Tay Sang Excel / Word /
 
 default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
 api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password", help="Nhập mã API Key của bạn nếu chưa cấu hình sẵn trên hệ thống")
+with st.sidebar.expander("❓ Chưa có API Key? Xem hướng dẫn (Miễn phí)"):
+    st.markdown("""
+    **Cách lấy mã miễn phí trong 1 phút:**
+    1. Truy cập trang **[Google AI Studio](https://aistudio.google.com/app/apikey)**.
+    2. Đăng nhập bằng tài khoản **Gmail** của bạn.
+    3. Bấm nút màu xanh **Create API key** (Tạo khóa API).
+    4. Bấm **Copy** đoạn mã vừa tạo và dán vào ô **🔑 Mã Gemini API Key** ở phía trên.
+    
+    *(Lưu ý: Mỗi tài khoản Gmail được Google miễn phí khoảng 1.000 trang mỗi ngày).*
+    """)
 
 uploaded_files = st.file_uploader(
     "1. Chọn các file PDF hoặc Ảnh bảng biểu (có thể chọn nhiều file cùng lúc):",
