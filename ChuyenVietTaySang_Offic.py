@@ -186,6 +186,25 @@ def make_pdf(blocks, notes):
             pdf.ln(1)
     return bytes(pdf.output())
 
+def deep_audit_blocks(client, blocks, box):
+    box.info("🔍 Bước 2/2: Đang rà soát siêu kỹ lỗi chính tả, dấu câu, SĐT, CCCD và ký hiệu đất đai...")
+    audit_prompt = (
+        "Bạn là chuyên gia rà soát chính tả và thẩm định hồ sơ đất đai tiếng Việt cực kỳ khắt khe. "
+        "Hãy kiểm tra từng từ, từng con số trong JSON dữ liệu dưới đây và điền chi tiết mọi lỗi phát hiện được vào trường 'ghi_chu_loi' (với đoạn văn) hoặc phần tử cuối cùng của mỗi hàng (với bảng biểu). "
+        "Các tiêu chí BẮT BUỘC phải soi kỹ:\n"
+        "1. Lỗi chính tả tiếng Việt: sai dấu thanh (hỏi/ngã), sai phụ âm (l/n, s/x, tr/ch, r/d/gi, c/k/q), viết sai tên đơn vị hành chính, từ viết tắt tối nghĩa hoặc chữ mờ không chắc chắn.\n"
+        "2. Lỗi số điện thoại: SĐT di động VN phải đủ 10 số và bắt đầu bằng 03, 05, 07, 08, 09; báo rõ nếu thiếu số, thừa số hoặc sai đầu số.\n"
+        "3. Lỗi CCCD/CMND: CCCD phải đủ 12 chữ số (bắt đầu bằng 0), CMND cũ 9 số; báo rõ nếu thiếu/thừa chữ số.\n"
+        "4. Lỗi ký hiệu loại đất & diện tích: Kiểm tra mã đất theo Luật Đất đai (ONT, ODT, CLN, LUC, LUK, BHK, HNK, RSX, RPH, NTS, DGT, DTL...); báo rõ nếu ký hiệu lạ hoặc diện tích viết sai định dạng.\n"
+        "5. Yêu cầu: GIỮ NGUYÊN 100% nội dung gốc đã trích xuất, chỉ bổ sung chi tiết lỗi vào cột/trường ghi chú (ví dụ: 'Sai chính tả: \"thửa đắt\" -> \"thửa đất\"; SĐT thiếu 1 số (9 số)'). Nếu hoàn toàn chuẩn xác thì để trống \"\".\n"
+        f"Dữ liệu cần rà soát:\n{json.dumps({'khoi_noi_dung': blocks}, ensure_ascii=False)}"
+    )
+    res = call_gemini(client, "Rà soát lỗi chuyên sâu", audit_prompt, box)
+    audited = json.loads(res.text)
+    if isinstance(audited, dict) and "khoi_noi_dung" in audited:
+        return audited["khoi_noi_dung"]
+    return blocks
+
 if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="primary"):
     if not api_key:
         st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
@@ -196,9 +215,9 @@ if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="pr
             client = genai.Client(api_key=api_key)
             all_blocks, total = [], len(uploaded_files)
             pbar, box = st.progress(0), st.empty()
-            prompt = 'Hãy đọc và chép lại NGUYÊN VĂN 100% toàn bộ nội dung trong tài liệu/hình ảnh tiếng Việt này theo đúng thứ tự từ trên xuống dưới (bao gồm CẢ chữ đánh máy lẫn chữ viết tay, quốc hiệu, tiêu đề, căn cứ, nội dung, bảng biểu và chữ ký). Đồng thời KIỂM TRA CHÍNH TẢ VÀ DỮ LIỆU BẤT THƯỜNG thật kỹ (lỗi sai chính tả tiếng Việt, chữ viết tay mờ/tẩy xóa khó đọc, sai ký hiệu loại đất, SĐT thiếu/thừa số, CCCD không đủ 12 số, sai lệch số liệu). Giữ nguyên số 0 ở đầu SĐT/CCCD. Trả về JSON: {"khoi_noi_dung": [{"loai": "tieu_de", "noi_dung": "Tiêu đề / Quốc hiệu", "ghi_chu_loi": ""}, {"loai": "doan_van", "noi_dung": "Nguyên văn đoạn chữ in hoặc viết tay", "ghi_chu_loi": "Ghi rõ lỗi chính tả/số liệu bất thường nếu có, để trống nếu chuẩn"}, {"loai": "bang", "cot": ["Cột 1", "Cột 2"], "hang": [["giá trị 1", "giá trị 2", "Ghi rõ lỗi chính tả/ký hiệu đất/SĐT/CCCD hàng này nếu có, để trống nếu bình thường"]]}]}'
+            prompt = 'Hãy đọc và chép lại NGUYÊN VĂN 100% toàn bộ nội dung trong tài liệu/hình ảnh tiếng Việt này theo đúng thứ tự từ trên xuống dưới (bao gồm CẢ chữ đánh máy lẫn chữ viết tay, quốc hiệu, tiêu đề, căn cứ, nội dung, bảng biểu và chữ ký). Giữ nguyên cả các lỗi chính tả gốc nếu người viết viết sai để bước sau kiểm tra, giữ nguyên số 0 ở đầu SĐT/CCCD. Trả về JSON: {"khoi_noi_dung": [{"loai": "tieu_de", "noi_dung": "Tiêu đề / Quốc hiệu", "ghi_chu_loi": ""}, {"loai": "doan_van", "noi_dung": "Nguyên văn đoạn chữ in hoặc viết tay", "ghi_chu_loi": ""}, {"loai": "bang", "cot": ["Cột 1", "Cột 2"], "hang": [["giá trị 1", "giá trị 2", ""]]}]}'
             for idx, f in enumerate(uploaded_files):
-                box.info(f"🔄 Đang đọc nguyên văn file {idx+1}/{total}: **{f.name}**...")
+                box.info(f"🔄 Bước 1/2: Đang đọc nguyên văn file {idx+1}/{total}: **{f.name}**...")
                 part = types.Part.from_bytes(data=f.getvalue(), mime_type="application/pdf") if f.name.lower().endswith(".pdf") else Image.open(f)
                 if not isinstance(part, types.Part):
                     part.thumbnail((2000, 2000))
@@ -215,8 +234,11 @@ if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="pr
                 pbar.progress((idx + 1) / total)
                 if idx < total - 1:
                     time.sleep(1.5)
-            st.session_state["blocks"] = merge_similar_blocks(all_blocks) if merge_same else all_blocks
-            box.success("✅ Đã đọc và tái tạo nguyên văn toàn bộ tài liệu!")
+            final_blocks = merge_similar_blocks(all_blocks) if merge_same else all_blocks
+            if check_spell and final_blocks:
+                final_blocks = deep_audit_blocks(client, final_blocks, box)
+            st.session_state["blocks"] = final_blocks
+            box.success("✅ Đã hoàn tất đọc nguyên văn & rà soát lỗi chính tả chuyên sâu!")
         except Exception as e:
             st.error(f"❌ Có lỗi xảy ra: {e}")
 
@@ -243,5 +265,3 @@ if st.session_state.get("blocks"):
             st.markdown(f"{txt}  :red[*(⚠️ Kiểm tra: {note})*]") if (check_spell and note) else st.write(txt)
     c1, c2, c3 = st.columns(3)
     c1.download_button("📥 Tải file Word (.docx)", make_word(blks, check_spell), "VanBan_NguyenVan.docx")
-    c2.download_button("📥 Tải file Excel (.xlsx)", make_excel(blks, check_spell), "VanBan_NguyenVan.xlsx")
-    c3.download_button("📥 Tải file PDF (.pdf)", make_pdf(blks, check_spell), "VanBan_NguyenVan.pdf")
