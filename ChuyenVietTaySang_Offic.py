@@ -222,19 +222,19 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
 
             status_box.success(f"✅ Hoàn tất trích xuất toàn bộ {total}/{total} trang!")
 
-               except Exception as e:
-                status_box.error(f"⚠️ Dừng lại tại trang {processed_count + 1}/{total} do lỗi: {e}")
-            if all_rows:
-                live_table_box.empty()
-                df = build_dataframe(all_rows)
-                st.subheader(f"📊 Kết quả trích xuất ({processed_count}/{total} trang)")
-                st.write(f"**Người Dẫn Đạc:** {header_info['nguoi_dan_dac']} | **Người Hiệp Thương:** {header_info['nguoi_hiep_thuong']}")
-                st.dataframe(df, use_container_width=True)
-    
-                col1, col2, col3 = st.columns(3)
-                with col1:
-                    st.download_button("📥 Tải file Excel (.xlsx)", data=create_excel_bytes(df, header_info), file_name="KetQua_DatDai.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                with col2:
-                    st.download_button("📥 Tải file Word (.docx)", data=create_word_bytes(all_rows, header_info), file_name="KetQua_DatDai.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-                with col3:
-                    st.download_button("📥 Tải file PDF (.pdf)", data=create_pdf_bytes(all_rows, header_info), file_name="KetQua_DatDai.pdf", mime="application/pdf")
+           except Exception as e:
+            status_box.error(f"⚠️ Dừng lại tại trang {processed_count + 1}/{total} do lỗi: {e}")
+        if all_rows:
+            live_table_box.empty()
+            df = build_dataframe(all_rows)
+            st.subheader(f"📊 Kết quả trích xuất ({processed_count}/{total} trang)")
+            st.write(f"**Người Dẫn Đạc:** {header_info['nguoi_dan_dac']} | **Người Hiệp Thương:** {header_info['nguoi_hiep_thuong']}")
+            st.dataframe(df, use_container_width=True)
+
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.download_button("📥 Tải file Excel (.xlsx)", data=create_excel_bytes(df, header_info), file_name="KetQua_DatDai.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            with col2:
+                st.download_button("📥 Tải file Word (.docx)", data=create_word_bytes(all_rows, header_info), file_name="KetQua_DatDai.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+            with col3:
+                st.download_button("📥 Tải file PDF (.pdf)", data=create_pdf_bytes(all_rows, header_info), file_name="KetQua_DatDai.pdf", mime="application/pdf")
