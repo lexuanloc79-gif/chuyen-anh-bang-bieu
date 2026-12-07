@@ -4,6 +4,7 @@ import json
 import time
 import io
 import urllib.request
+import fitz
 import pandas as pd
 from docx import Document
 from docx.shared import RGBColor
@@ -15,13 +16,17 @@ from google import genai
 from google.genai import types
 from PIL import Image
 
-st.set_page_config(page_title="Chuyển Ảnh Bảng Biểu Sang Excel / Word / PDF", page_icon="📄", layout="wide")
-st.title("📄 Chuyển Ảnh Bảng Biểu Viết Tay Sang Excel / Word / PDF")
+st.set_page_config(page_title="Chuyển Ảnh & PDF Bảng Biểu Sang Excel / Word / PDF", page_icon="📄", layout="wide")
+st.title("📄 Chuyển Ảnh & PDF Bảng Biểu Viết Tay Sang Excel / Word / PDF")
 
 default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
 api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password", help="Nhập mã API Key của bạn nếu chưa cấu hình sẵn trên hệ thống")
 
-uploaded_files = st.file_uploader("1. Chọn các file ảnh bảng biểu (có thể chọn nhiều ảnh cùng lúc):", type=["png", "jpg", "jpeg", "webp"], accept_multiple_files=True)
+uploaded_files = st.file_uploader(
+    "1. Chọn các file PDF hoặc Ảnh bảng biểu (có thể chọn nhiều file cùng lúc):",
+    type=["pdf", "png", "jpg", "jpeg", "webp"],
+    accept_multiple_files=True
+)
 
 def call_gemini_with_retry(client, img, prompt, status_box):
     models_to_try = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]
@@ -83,7 +88,7 @@ def create_word_bytes(rows, header_info):
         warn_text = str(r.get("canh_bao", "")).strip()
         row_cells[4].text = warn_text
         if warn_text:
-            xml_str = '<w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/>'
+            xml_str = chr(60) + 'w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/' + chr(62)
             for cell in row_cells:
                 cell._tc.get_or_add_tcPr().append(parse_xml(xml_str))
             for paragraph in row_cells[4].paragraphs:
@@ -93,12 +98,14 @@ def create_word_bytes(rows, header_info):
     output = io.BytesIO()
     doc.save(output)
     return output.getvalue()
+
 def ensure_vietnamese_font():
-        font_path = "DejaVuSans.ttf"
-        if not os.path.exists(font_path):
-            url = "https://raw." + "githubusercontent.com" + "/reingart/pyfpdf/master/fpdf/font/DejaVuSans.ttf"
-            urllib.request.urlretrieve(url, font_path)
-        return font_path
+    font_path = "DejaVuSans.ttf"
+    if not os.path.exists(font_path):
+        url = "https://raw." + "githubusercontent.com" + "/matplotlib/matplotlib/main/lib/matplotlib/mpl-data/fonts/ttf/DejaVuSans.ttf"
+        urllib.request.urlretrieve(url, font_path)
+    return font_path
+
 def create_pdf_bytes(rows, header_info):
     font_path = ensure_vietnamese_font()
     pdf = FPDF(orientation="L", unit="mm", format="A4")
@@ -145,25 +152,42 @@ def create_pdf_bytes(rows, header_info):
                 
     return bytes(pdf.output())
 
+def extract_images_from_uploads(files):
+    items = []
+    for f in files:
+        if f.name.lower().endswith(".pdf"):
+            pdf_doc = fitz.open(stream=f.read(), filetype="pdf")
+            for page_idx in range(len(pdf_doc)):
+                page = pdf_doc[page_idx]
+                pix = page.get_pixmap(dpi=150)
+                img = Image.open(io.BytesIO(pix.tobytes("png")))
+                items.append((f"{f.name} (Trang {page_idx + 1})", img))
+        else:
+            img = Image.open(f)
+            items.append((f.name, img))
+    return items
+
 if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
     if not api_key:
         st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
     elif not uploaded_files:
-        st.warning("⚠️ Vui lòng tải lên ít nhất 1 file ảnh!")
+        st.warning("⚠️ Vui lòng tải lên ít nhất 1 file PDF hoặc Ảnh!")
     else:
         try:
             client = genai.Client(api_key=api_key)
             all_rows = []
             header_info = {"nguoi_dan_dac": "", "nguoi_hiep_thuong": ""}
-            total = len(uploaded_files)
             progress_bar = st.progress(0)
             status_box = st.empty()
 
+            status_box.info("📂 Đang đọc và tách trang các file PDF / Ảnh...")
+            pages_to_process = extract_images_from_uploads(uploaded_files)
+            total = len(pages_to_process)
+
             prompt = 'Hãy đọc hình ảnh bảng kê viết tay tiếng Việt này, trích xuất dữ liệu và KIỂM TRA CHÍNH TẢ / DỮ LIỆU BẤT THƯỜNG thành JSON: {"nguoi_dan_dac": "", "nguoi_hiep_thuong": "", "danh_sach": [{"dinh_danh": "", "chu_sd": "", "dat_ht": "", "ghi_chu": "", "canh_bao": "Ghi rõ lỗi chính tả, chữ mờ khó đọc, sai ký hiệu đất hoặc SĐT thiếu/thừa số. Để trống nếu bình thường"}]}. Giữ nguyên số 0 đầu SĐT.'
 
-            for idx, uploaded_file in enumerate(uploaded_files):
-                status_box.info(f"🔄 Đang xử lý ảnh {idx+1}/{total}: **{uploaded_file.name}**...")
-                img = Image.open(uploaded_file)
+            for idx, (item_label, img) in enumerate(pages_to_process):
+                status_box.info(f"🔄 Đang xử lý {idx+1}/{total}: **{item_label}**...")
                 img.thumbnail((1600, 1600))
                 response = call_gemini_with_retry(client, img, prompt, status_box)
                 data = json.loads(response.text)
@@ -194,11 +218,3 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
 
             col1, col2, col3 = st.columns(3)
             with col1:
-                st.download_button("📥 Tải file Excel (.xlsx)", data=create_excel_bytes(df, header_info), file_name="KetQua_DatDai.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-            with col2:
-                st.download_button("📥 Tải file Word (.docx)", data=create_word_bytes(all_rows, header_info), file_name="KetQua_DatDai.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-            with col3:
-                st.download_button("📥 Tải file PDF (.pdf)", data=create_pdf_bytes(all_rows, header_info), file_name="KetQua_DatDai.pdf", mime="application/pdf")
-
-        except Exception as e:
-            st.error(f"❌ Có lỗi xảy ra: {e}")
