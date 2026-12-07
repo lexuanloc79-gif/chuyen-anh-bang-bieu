@@ -3,6 +3,7 @@ import os, json, time, io, urllib.request
 import pandas as pd
 from docx import Document
 from docx.shared import RGBColor, Pt
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
 from openpyxl.styles import PatternFill, Font
@@ -11,13 +12,13 @@ from google import genai
 from google.genai import types
 from PIL import Image
 
-st.set_page_config(page_title="Trích Xuất & Kiểm Tra Bảng Biểu", page_icon="📄", layout="wide")
-st.title("📄 Chuyển Ảnh & PDF Bảng Biểu Sang Excel / Word / PDF")
+st.set_page_config(page_title="Số Hóa & Kiểm Tra Văn Bản Thông Minh", page_icon="📄", layout="wide")
+st.title("📄 Số Hóa Nguyên Văn & Kiểm Tra Lỗi Tài Liệu (Word / Excel / PDF)")
 
 default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
 api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password")
 check_spell = st.sidebar.checkbox("🔍 Soi lỗi chính tả, SĐT & trùng lặp (tô vàng ở bản tải về)", value=True)
-uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF bảng biểu (có thể chọn nhiều file cùng lúc):", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
+uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF (văn bản hành chính, biên bản, bảng kê...):", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
 
 def call_gemini(client, part, prompt, box):
     last_err = None
@@ -34,105 +35,170 @@ def call_gemini(client, part, prompt, box):
                 break
     raise last_err
 
-def make_excel(df, meta_lines, notes):
-    out = io.BytesIO()
-    start_r = len(meta_lines) + 1 if meta_lines else 0
-    with pd.ExcelWriter(out, engine="openpyxl") as w:
-        df.to_excel(w, index=False, startrow=start_r, sheet_name="DuLieu")
-        ws = w.sheets["DuLieu"]
-        for i, line in enumerate(meta_lines, 1):
-            ws.cell(i, 1, line).font = Font(bold=True)
-        yf, rf = PatternFill("solid", start_color="FFF2CC", end_color="FFF2CC"), Font(color="9C0006", bold=True)
-        warn_col = len(df.columns)
-        for r_idx in range(start_r + 2, start_r + len(df) + 2):
-            w_val = ws.cell(r_idx, warn_col).value
-            if notes and w_val and str(w_val).strip():
-                for c_idx in range(1, warn_col + 1):
-                    ws.cell(r_idx, c_idx).fill = yf
-                ws.cell(r_idx, warn_col).font = rf
-        for col in ws.columns:
-            ws.column_dimensions[col[0].column_letter].width = min(max(max((len(str(c.value or "")) for c in col[start_r:]), default=12) + 4, 14), 48)
-    return out.getvalue()
+def smart_merge_docs(docs_list):
+    if not docs_list:
+        return []
+    merged = []
+    for doc in docs_list:
+        blocks = doc.get("khoi_noi_dung", [])
+        if not blocks:
+            continue
+        cur_tbl = next((b for b in blocks if b.get("loai") == "bang" and b.get("cot")), None)
+        prev_doc = merged[-1] if merged else None
+        prev_tbl = next((b for b in prev_doc["khoi_noi_dung"] if b.get("loai") == "bang" and b.get("cot")), None) if prev_doc else None
+        if cur_tbl and prev_tbl and [str(c).strip().lower() for c in cur_tbl["cot"]] == [str(c).strip().lower() for c in prev_tbl["cot"]]:
+            prev_tbl["hang"].extend(cur_tbl.get("hang", []))
+        else:
+            merged.append(doc)
+    return merged
 
-def make_word(df, title, meta_lines, notes):
+def make_word(docs, notes):
     doc = Document()
-    doc.styles["Normal"].font.name, doc.styles["Normal"].font.size = "Times New Roman", Pt(11)
-    doc.add_heading(title or "BẢNG TỔNG HỢP DỮ LIỆU", level=1)
-    for line in meta_lines:
-        doc.add_paragraph(line)
-    cols = list(df.columns)
-    tbl = doc.add_table(rows=1, cols=len(cols))
-    tbl.style = "Table Grid"
-    for i, h in enumerate(cols):
-        tbl.rows[0].cells[i].paragraphs[0].add_run(str(h)).bold = True
-    for _, r in df.iterrows():
-        cells = tbl.add_row().cells
-        for i, c in enumerate(cols):
-            cells[i].text = str(r[c])
-        w_txt = str(r[cols[-1]]).strip()
-        if notes and w_txt:
-            for c in cells:
-                c._tc.get_or_add_tcPr().append(parse_xml('<w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/>'))
-            for run in cells[-1].paragraphs[0].runs:
-                run.font.color.rgb, run.bold = RGBColor(156, 0, 6), True
+    doc.styles["Normal"].font.name, doc.styles["Normal"].font.size = "Times New Roman", Pt(12)
+    for idx, d in enumerate(docs):
+        if idx > 0:
+            doc.add_page_break()
+        for b in d.get("khoi_noi_dung", []):
+            t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
+            if t == "tieu_de":
+                p = doc.add_paragraph()
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                r = p.add_run(str(b.get("noi_dung", "")))
+                r.bold, r.font.size = True, Pt(13)
+            elif t == "bang" and b.get("cot"):
+                cols, rows = b["cot"], b.get("hang", [])
+                hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else [])
+                tbl = doc.add_table(rows=1, cols=len(hdrs))
+                tbl.style = "Table Grid"
+                for i, h in enumerate(hdrs):
+                    tbl.rows[0].cells[i].paragraphs[0].add_run(str(h)).bold = True
+                for r in rows:
+                    cells = tbl.add_row().cells
+                    vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+                    for i in range(len(cols)):
+                        cells[i].text = str(vals[i]) if i < len(vals) else ""
+                    if notes:
+                        rn = str(vals[len(cols)]) if len(vals) > len(cols) else ""
+                        cells[-1].text = rn
+                        if rn.strip():
+                            for c in cells:
+                                c._tc.get_or_add_tcPr().append(parse_xml('<w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/>'))
+                            for run in cells[-1].paragraphs[0].runs:
+                                run.font.color.rgb, run.bold = RGBColor(156, 0, 6), True
+                doc.add_paragraph()
+            else:
+                p = doc.add_paragraph(str(b.get("noi_dung", "")))
+                if notes and note:
+                    for run in p.runs:
+                        run.font.highlight_color = 7
+                    rn = p.add_run(f"  [⚠️ Kiểm tra: {note}]")
+                    rn.font.color.rgb, rn.italic = RGBColor(156, 0, 6), True
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
-def make_pdf(df, title, meta_lines, notes):
+def make_excel(docs, notes):
+    out = io.BytesIO()
+    with pd.ExcelWriter(out, engine="openpyxl") as w:
+        yf, hf = PatternFill("solid", start_color="FFF2CC", end_color="FFF2CC"), PatternFill("solid", start_color="D9E1F2", end_color="D9E1F2")
+        rf, bf = Font(color="9C0006", bold=True), Font(bold=True)
+        for idx, d in enumerate(docs, 1):
+            ws = w.book.create_sheet(f"TaiLieu_{idx}")
+            row_i = 1
+            for b in d.get("khoi_noi_dung", []):
+                t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
+                if t == "bang" and b.get("cot"):
+                    cols, rows = b["cot"], b.get("hang", [])
+                    hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else [])
+                    for ci, h in enumerate(hdrs, 1):
+                        c = ws.cell(row_i, ci, str(h))
+                        c.font, c.fill = bf, hf
+                    row_i += 1
+                    for r in rows:
+                        vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+                        rn = str(vals[len(cols)]) if len(vals) > len(cols) else ""
+                        for ci in range(len(cols)):
+                            c = ws.cell(row_i, ci + 1, str(vals[ci]) if ci < len(vals) else "")
+                            if notes and rn.strip():
+                                c.fill = yf
+                        if notes:
+                            nc = ws.cell(row_i, len(cols) + 1, rn)
+                            if rn.strip():
+                                nc.fill, nc.font = yf, rf
+                        row_i += 1
+                    row_i += 1
+                else:
+                    c = ws.cell(row_i, 1, str(b.get("noi_dung", "")))
+                    if t == "tieu_de":
+                        c.font = bf
+                    if notes and note:
+                        c.fill = yf
+                        nc = ws.cell(row_i, 2, f"⚠️ {note}")
+                        nc.font, nc.fill = rf, yf
+                    row_i += 1
+            for col in ws.columns:
+                ws.column_dimensions[col[0].column_letter].width = min(max(max((len(str(c.value or "")) for c in col), default=12) + 4, 15), 55)
+        if "Sheet" in w.book.sheetnames:
+            del w.book["Sheet"]
+    return out.getvalue()
+
+def make_pdf(docs, notes):
     fp = "DejaVuSans.ttf"
     if not os.path.exists(fp):
-        urllib.request.urlretrieve("".join(["https://github.com", "dejavu-fonts/raw/master/ttf/DejaVuSans.ttf"]), fp)
-    pdf = FPDF("L", "mm", "A4")
-    pdf.add_page()
+        urllib.request.urlretrieve("".join(["https://githubusercontent.com", "dejavu-fonts/dejavu-fonts/master/ttf/DejaVuSans.ttf"]), fp)
+    pdf = FPDF("P", "mm", "A4")
     pdf.add_font("DejaVu", "", fp)
     pdf.add_font("DejaVu", "B", fp)
-    pdf.set_font("DejaVu", "B", 13)
-    pdf.cell(0, 9, title or "BẢNG TỔNG HỢP DỮ LIỆU", new_x="LMARGIN", new_y="NEXT", align="C")
-    pdf.set_font("DejaVu", "", 9)
-    for line in meta_lines:
-        pdf.cell(0, 5, line, new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(2)
-    cols = list(df.columns)
-    pdf.set_font("DejaVu", "B", 8)
-    pdf.set_fill_color(230, 230, 230)
-    with pdf.table(text_align="LEFT", line_height=5) as tbl:
-        hr = tbl.row()
-        for h in cols:
-            hr.cell(str(h))
-        pdf.set_font("DejaVu", "", 8)
-        for _, r in df.iterrows():
-            w_txt = str(r[cols[-1]]).strip()
-            row = tbl.row()
-            pdf.set_fill_color(255, 242, 204) if (notes and w_txt) else pdf.set_fill_color(255, 255, 255)
-            for i, c in enumerate(cols):
-                if notes and i == len(cols) - 1 and w_txt:
-                    pdf.set_text_color(156, 0, 6)
-                    row.cell(w_txt)
-                    pdf.set_text_color(0, 0, 0)
+    for d in docs:
+        pdf.add_page()
+        for b in d.get("khoi_noi_dung", []):
+            t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
+            if t == "tieu_de":
+                pdf.set_font("DejaVu", "B", 12)
+                pdf.multi_cell(0, 7, str(b.get("noi_dung", "")), align="C")
+                pdf.ln(1)
+            elif t == "bang" and b.get("cot"):
+                cols, rows = b["cot"], b.get("hang", [])
+                hdrs = cols + (["Kiểm tra"] if notes else [])
+                pdf.set_font("DejaVu", "B", 8)
+                pdf.set_fill_color(230, 230, 230)
+                with pdf.table(text_align="LEFT", line_height=5) as tbl:
+                    hr = tbl.row()
+                    for h in hdrs:
+                        hr.cell(str(h))
+                    pdf.set_font("DejaVu", "", 8)
+                    for r in rows:
+                        vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+                        rn = str(vals[len(cols)]) if len(vals) > len(cols) else ""
+                        row = tbl.row()
+                        pdf.set_fill_color(255, 242, 204) if (notes and rn.strip()) else pdf.set_fill_color(255, 255, 255)
+                        for i in range(len(cols)):
+                            row.cell(str(vals[i]) if i < len(vals) else "")
+                        if notes:
+                            if rn.strip():
+                                pdf.set_text_color(156, 0, 6)
+                                row.cell(rn)
+                                pdf.set_text_color(0, 0, 0)
+                            else:
+                                row.cell("")
+                pdf.ln(3)
+            else:
+                pdf.set_font("DejaVu", "", 10)
+                if notes and note:
+                    pdf.set_fill_color(255, 242, 204)
+                    pdf.multi_cell(0, 6, f"{b.get('noi_dung', '')} [⚠️ {note}]", fill=True)
                 else:
-                    row.cell(str(r[c]))
+                    pdf.multi_cell(0, 6, str(b.get("noi_dung", "")))
+                pdf.ln(1)
     return bytes(pdf.output())
 
-def audit_table_rows(client, rows, box):
-    box.info("🔍 Bước 2/2: Đang rà soát lỗi chính tả, SĐT, CCCD, ký hiệu đất và kiểm tra trùng mã...")
-    audit_prompt = (
-        "Bạn là chuyên gia thẩm định hồ sơ đất đai và rà soát chính tả tiếng Việt cực kỳ khắt khe. "
-        "Hãy kiểm tra toàn bộ danh sách các dòng dưới đây và cập nhật cột 'Cảnh báo / Lỗi chính tả' cho từng dòng (nếu bình thường thì để trống \"\"). "
-        "BẮT BUỘC kiểm tra kỹ 5 điểm sau:\n"
-        "1. Trùng mã / Định danh: Nếu mã định danh hoặc số thửa bị trùng lặp với dòng khác phía trên, ghi rõ 'Định danh trùng [mã] phía trên'.\n"
-        "2. Số điện thoại: SĐT di động VN phải đủ 10 số và đúng đầu số phổ biến (03, 05, 07, 08, 09). Báo rõ nếu thiếu/thừa số (ví dụ: 'SĐT có 11 chữ số'), sai đầu số (ví dụ: 'đầu số 099 không chuẩn'), hoặc để trống SĐT.\n"
-        "3. Lỗi chính tả & chữ viết tay: Soi từng tên người, tên địa danh, ghi chú; báo rõ từ viết sai chính tả/thiếu dấu (ví dụ: 'Hoc -> Học', 'Hoờ -> Hờ'), chữ viết đè gạch xóa, hoặc chữ mờ khó đọc.\n"
-        "4. Ký hiệu loại đất & CCCD: Kiểm tra mã đất (ONT, ODT, CLN, LUC, BHK, HNK, NTS, RSX...); báo nếu ký hiệu lạ/viết sai hoặc CCCD không đủ 12 số.\n"
-        "5. Giữ nguyên 100% giá trị các cột dữ liệu gốc, chỉ điền kết quả kiểm tra vào cột 'Cảnh báo / Lỗi chính tả'. Trả về JSON: {\"du_lieu\": [...]}\n"
-        f"Dữ liệu cần rà soát:\n{json.dumps({'du_lieu': rows}, ensure_ascii=False)}"
-    )
-    res = call_gemini(client, "Thẩm định dữ liệu bảng biểu", audit_prompt, box)
+def audit_docs(client, docs, box):
+    box.info("🔍 Bước 2/2: Đang rà soát siêu kỹ lỗi chính tả, SĐT, CCCD, ký hiệu đất và trùng mã...")
+    audit_prompt = "Bạn là chuyên gia thẩm định văn bản hành chính và hồ sơ đất đai tiếng Việt cực kỳ khắt khe. Kiểm tra từng từ, từng con số trong JSON dưới đây và điền chi tiết mọi lỗi phát hiện được vào 'ghi_chu_loi' (với đoạn văn/tiêu đề) hoặc phần tử cuối mỗi hàng (với bảng). Soi kỹ: 1. Sai chính tả tiếng Việt (sai dấu hỏi/ngã, sai phụ âm l/n, s/x, tr/ch, r/d/gi, thiếu dấu), chữ viết đè gạch xóa, chữ mờ. 2. Trùng mã định danh/số thửa trong cùng bảng. 3. SĐT VN phải đủ 10 số, đúng đầu số 03/05/07/08/09 (báo rõ nếu thừa/thiếu số, sai đầu số hoặc trống). 4. CCCD đủ 12 số (bắt đầu bằng 0), mã loại đất chuẩn (ONT, ODT, CLN, LUC, BHK, HNK, NTS, RSX...). GIỮ NGUYÊN 100% nội dung gốc, chỉ ghi lỗi vào trường ghi chú (để trống \"\" nếu chuẩn). JSON:\n" + json.dumps({"tai_lieu": docs}, ensure_ascii=False)
+    res = call_gemini(client, "Rà soát lỗi văn bản", audit_prompt, box)
     audited = json.loads(res.text)
-    if isinstance(audited, dict) and isinstance(audited.get("du_lieu"), list):
-        return audited["du_lieu"]
-    return rows
+    return audited["tai_lieu"] if (isinstance(audited, dict) and isinstance(audited.get("tai_lieu"), list)) else docs
 
-if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT & KIỂM TRA DỮ LIỆU", type="primary"):
+if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primary"):
     if not api_key:
         st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
     elif not uploaded_files:
@@ -140,12 +206,11 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT & KIỂM TRA DỮ LIỆU", type="p
     else:
         try:
             client = genai.Client(api_key=api_key)
-            all_rows, meta_lines, doc_title = [], [], ""
-            total = len(uploaded_files)
+            raw_docs, total = [], len(uploaded_files)
             pbar, box = st.progress(0), st.empty()
-            prompt = 'Hãy đọc chính xác toàn bộ nội dung bảng biểu và thông tin đầu trang trong ảnh/PDF tiếng Việt này theo đúng cấu trúc thực tế của văn bản (tự động nhận diện đúng tên các cột của văn bản, ví dụ Định Danh, Chủ SD, Đất HT, Ghi chú...; KHÔNG tự ý sửa lỗi chính tả gốc, giữ nguyên số 0 đầu SĐT/CCCD/mã số). Trả về duy nhất 1 JSON Object: {"tieu_de": "Tiêu đề văn bản nếu có", "thong_tin_chung": ["Các dòng thông tin đầu trang như Người Dẫn Đạc: ..., Người Hiệp Thương: ..."], "du_lieu": [{"Tên cột 1": "giá trị", "Tên cột 2": "giá trị", "Cảnh báo / Lỗi chính tả": ""}]}'
+            prompt = 'Hãy đọc NGUYÊN VĂN 100% tài liệu/hình ảnh tiếng Việt này và tái tạo đúng bố cục thực tế của nó: phần nào là tiêu đề/quốc hiệu thì ghi loai="tieu_de", phần nào là đoạn văn bản hành chính/lời văn/chữ ký (cả chữ in lẫn chữ viết tay) thì ghi loai="doan_van", CHỈ phần nào thực sự là khung bảng kẻ cột mới ghi loai="bang". TUYỆT ĐỐI KHÔNG biến đoạn văn thành bảng. Giữ nguyên lỗi chính tả gốc và số 0 đầu SĐT/CCCD. Trả về JSON: {"khoi_noi_dung": [{"loai": "tieu_de", "noi_dung": "...", "ghi_chu_loi": ""}, {"loai": "doan_van", "noi_dung": "...", "ghi_chu_loi": ""}, {"loai": "bang", "cot": ["Cột 1", "Cột 2"], "hang": [["giá trị 1", "giá trị 2", ""]]}]}'
             for idx, f in enumerate(uploaded_files):
-                box.info(f"🔄 Bước 1/2: Đang trích xuất file {idx+1}/{total}: **{f.name}**...")
+                box.info(f"🔄 Bước 1/2: Đang đọc nguyên văn file {idx+1}/{total}: **{f.name}**...")
                 part = types.Part.from_bytes(data=f.getvalue(), mime_type="application/pdf") if f.name.lower().endswith(".pdf") else Image.open(f)
                 if not isinstance(part, types.Part):
                     part.thumbnail((2000, 2000))
@@ -153,41 +218,42 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT & KIỂM TRA DỮ LIỆU", type="p
                 raw = json.loads(res.text)
                 items = raw if isinstance(raw, list) else [raw]
                 for it in items:
-                    if not isinstance(it, dict):
-                        continue
-                    if "du_lieu" in it and isinstance(it["du_lieu"], list):
-                        if it.get("tieu_de") and not doc_title:
-                            doc_title = str(it["tieu_de"])
-                        for m in it.get("thong_tin_chung", []):
-                            if m and str(m) not in meta_lines:
-                                meta_lines.append(str(m))
-                        all_rows.extend([r for r in it["du_lieu"] if isinstance(r, dict)])
-                    else:
-                        all_rows.append(it)
+                    if isinstance(it, dict) and "khoi_noi_dung" in it:
+                        raw_docs.append({"ten_file": f.name, "khoi_noi_dung": it["khoi_noi_dung"]})
                 pbar.progress((idx + 1) / total)
                 if idx < total - 1:
                     time.sleep(1.5)
-            if check_spell and all_rows:
-                all_rows = audit_table_rows(client, all_rows, box)
-            df = pd.DataFrame(all_rows).fillna("")
-            w_col = "Cảnh báo / Lỗi chính tả"
-            if w_col not in df.columns:
-                df[w_col] = ""
-            other_cols = [c for c in df.columns if c != w_col]
-            df = df[other_cols + ([w_col] if check_spell else [])]
-            st.session_state["res_data"] = {"df": df, "title": doc_title, "meta": meta_lines}
-            box.success("✅ Hoàn tất trích xuất và kiểm tra dữ liệu!")
+            final_docs = smart_merge_docs(raw_docs)
+            if check_spell and final_docs:
+                final_docs = audit_docs(client, final_docs, box)
+            st.session_state["smart_docs"] = final_docs
+            box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra lỗi!")
         except Exception as e:
             st.error(f"❌ Có lỗi xảy ra: {e}")
 
-if st.session_state.get("res_data"):
-    rd = st.session_state["res_data"]
-    df_show, t_show, m_show = rd["df"], rd["title"], rd["meta"]
-    st.subheader(f"📊 {t_show or 'Kết quả trích xuất'}")
-    if m_show:
-        st.write(" | ".join(m_show))
-    st.dataframe(df_show, use_container_width=True)
+if st.session_state.get("smart_docs"):
+    docs = st.session_state["smart_docs"]
     c1, c2, c3 = st.columns(3)
-    c1.download_button("📥 Tải file Excel (.xlsx)", make_excel(df_show, m_show, check_spell), "KetQua_TrichXuat.xlsx", use_container_width=True)
-    c2.download_button("📥 Tải file Word (.docx)", make_word(df_show, t_show, m_show, check_spell), "KetQua_TrichXuat.docx", use_container_width=True)
-    c3.download_button("📥 Tải file PDF (.pdf)", make_pdf(df_show, t_show, m_show, check_spell), "KetQua_TrichXuat.pdf", use_container_width=True)
+    c1.download_button("📥 Tải file Word chuẩn văn bản (.docx)", make_word(docs, check_spell), "TaiLieu_Chuan.docx", use_container_width=True)
+    c2.download_button("📥 Tải file Excel (.xlsx)", make_excel(docs, check_spell), "TaiLieu_Chuan.xlsx", use_container_width=True)
+    c3.download_button("📥 Tải file PDF (.pdf)", make_pdf(docs, check_spell), "TaiLieu_Chuan.pdf", use_container_width=True)
+
+    err_summary = []
+    for i, d in enumerate(docs, 1):
+        for b in d.get("khoi_noi_dung", []):
+            if b.get("loai") == "bang" and b.get("cot"):
+                cols = b["cot"]
+                for r in b.get("hang", []):
+                    vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+                    rn = str(vals[len(cols)]).strip() if len(vals) > len(cols) else ""
+                    if rn:
+                        err_summary.append({"Tài liệu": f"Phần {i}", "Nội dung": " | ".join(str(x) for x in vals[:len(cols)]), "Lỗi phát hiện": rn})
+            elif str(b.get("ghi_chu_loi", "")).strip():
+                err_summary.append({"Tài liệu": f"Phần {i}", "Nội dung": str(b.get("noi_dung", ""))[:80] + "...", "Lỗi phát hiện": str(b["ghi_chu_loi"]).strip()})
+
+    if check_spell:
+        if err_summary:
+            st.subheader(f"⚠️ Danh sách {len(err_summary)} lỗi chính tả / số liệu cần lưu ý")
+            st.dataframe(pd.DataFrame(err_summary), use_container_width=True)
+        else:
+            st.info("✅ Không phát hiện lỗi chính tả hay số liệu bất thường nào.")
