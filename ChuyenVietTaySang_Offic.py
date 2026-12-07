@@ -223,5 +223,5 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             with col3:
                 st.download_button("📥 Tải file PDF (.pdf)", data=create_pdf_bytes(all_rows, header_info), file_name="KetQua_DatDai.pdf", mime="application/pdf")
 
-            except Exception as e:
-                st.error(f"❌ Có lỗi xảy ra: {e}")
+        except Exception as e:
+            st.error(f"❌ Có lỗi xảy ra: {e}")
