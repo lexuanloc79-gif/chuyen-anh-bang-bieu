@@ -167,19 +167,31 @@ def extract_images_from_uploads(files):
             items.append((f.name, img))
     return items
 
+def build_dataframe(rows):
+    df = pd.DataFrame(rows)
+    for col in ["dinh_danh", "chu_sd", "dat_ht", "ghi_chu", "canh_bao"]:
+        if col not in df.columns:
+            df[col] = ""
+    df = df[["dinh_danh", "chu_sd", "dat_ht", "ghi_chu", "canh_bao"]]
+    df.rename(columns={"dinh_danh": "Định Danh", "chu_sd": "Chủ SD", "dat_ht": "Đất HT", "ghi_chu": "Ghi chú", "canh_bao": "Cảnh báo / Lỗi chính tả"}, inplace=True)
+    return df
+
 if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
     if not api_key:
         st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
     elif not uploaded_files:
         st.warning("⚠️ Vui lòng tải lên ít nhất 1 file PDF hoặc Ảnh!")
     else:
+        all_rows = []
+        header_info = {"nguoi_dan_dac": "", "nguoi_hiep_thuong": ""}
+        progress_bar = st.progress(0)
+        status_box = st.empty()
+        live_table_box = st.empty()
+        processed_count = 0
+        total = 0
+
         try:
             client = genai.Client(api_key=api_key)
-            all_rows = []
-            header_info = {"nguoi_dan_dac": "", "nguoi_hiep_thuong": ""}
-            progress_bar = st.progress(0)
-            status_box = st.empty()
-
             status_box.info("📂 Đang đọc và tách trang các file PDF / Ảnh...")
             pages_to_process = extract_images_from_uploads(uploaded_files)
             total = len(pages_to_process)
@@ -200,28 +212,14 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
                 for row in data.get("danh_sach", []):
                     all_rows.append(row)
 
-                progress_bar.progress((idx + 1) / total)
+                processed_count = idx + 1
+                progress_bar.progress(processed_count / total)
+                if all_rows:
+                    live_table_box.dataframe(build_dataframe(all_rows), use_container_width=True)
+
                 if idx < total - 1:
                     time.sleep(1.5)
 
-            status_box.success("✅ Hoàn tất trích xuất dữ liệu!")
-            df = pd.DataFrame(all_rows)
-            for col in ["dinh_danh", "chu_sd", "dat_ht", "ghi_chu", "canh_bao"]:
-                if col not in df.columns:
-                    df[col] = ""
-            df = df[["dinh_danh", "chu_sd", "dat_ht", "ghi_chu", "canh_bao"]]
-            df.rename(columns={"dinh_danh": "Định Danh", "chu_sd": "Chủ SD", "dat_ht": "Đất HT", "ghi_chu": "Ghi chú", "canh_bao": "Cảnh báo / Lỗi chính tả"}, inplace=True)
-
-            st.subheader("📊 Kết quả trích xuất")
-            st.write(f"**Người Dẫn Đạc:** {header_info['nguoi_dan_dac']} | **Người Hiệp Thương:** {header_info['nguoi_hiep_thuong']}")
-            st.dataframe(df, use_container_width=True)
-            col1, col2, col3 = st.columns(3)
-            with col1:
-                st.download_button("📥 Tải file Excel (.xlsx)", data=create_excel_bytes(df, header_info), file_name="KetQua_DatDai.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-            with col2:
-                st.download_button("📥 Tải file Word (.docx)", data=create_word_bytes(all_rows, header_info), file_name="KetQua_DatDai.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-            with col3:
-                st.download_button("📥 Tải file PDF (.pdf)", data=create_pdf_bytes(all_rows, header_info), file_name="KetQua_DatDai.pdf", mime="application/pdf")
+            status_box.success(f"✅ Hoàn tất trích xuất toàn bộ {total}/{total} trang!")
 
         except Exception as e:
-            st.error(f"❌ Có lỗi xảy ra: {e}")
