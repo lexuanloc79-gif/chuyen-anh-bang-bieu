@@ -113,7 +113,7 @@ def create_word_bytes(rows, header_info):
 def ensure_vietnamese_font():
     font_path = "DejaVuSans.ttf"
     if not os.path.exists(font_path):
-        url = "https://github.com"
+        url = "https://githubusercontent.com"
         urllib.request.urlretrieve(url, font_path)
     return font_path
 
@@ -228,13 +228,7 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
 
             col1, col2, col3 = st.columns(3)
             with col1:
-                st.download_button(
-                    "📥 Tải file Excel (.xlsx)",
-                    data=create_excel_bytes(df, header_info),
-                    file_name="KetQua_DatDai.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                )
+                st.download_button("📥 Tải file Excel (.xlsx)", data=create_excel_bytes(df, header_info), file_name="KetQua_DatDai.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             with col2:
-                st.download_button(
-                    "📥 Tải file Word (.docx)",
-                    data=create_word_bytes(all_rows, header_info),
+                st.download_button("📥 Tải file Word (.docx)", data=create_word_bytes(all_rows, header_info), file_name="KetQua_DatDai.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+            with col3:
