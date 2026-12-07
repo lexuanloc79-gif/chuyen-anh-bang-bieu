@@ -144,7 +144,7 @@ def make_excel(blocks, notes):
 def make_pdf(blocks, notes):
     fp = "DejaVuSans.ttf"
     if not os.path.exists(fp):
-        urllib.request.urlretrieve("".join(["https://githubusercontent.com", "dejavu-fonts/dejavu-fonts/master/ttf/DejaVuSans.ttf"]), fp)
+        urllib.request.urlretrieve("".join(["https://github.com", "dejavu-fonts/raw/master/ttf/DejaVuSans.ttf"]), fp)
     pdf = FPDF("P", "mm", "A4")
     pdf.add_page()
     pdf.add_font("DejaVu", "", fp)
@@ -188,22 +188,10 @@ def make_pdf(blocks, notes):
 
 def deep_audit_blocks(client, blocks, box):
     box.info("🔍 Bước 2/2: Đang rà soát siêu kỹ lỗi chính tả, dấu câu, SĐT, CCCD và ký hiệu đất đai...")
-    audit_prompt = (
-        "Bạn là chuyên gia rà soát chính tả và thẩm định hồ sơ đất đai tiếng Việt cực kỳ khắt khe. "
-        "Hãy kiểm tra từng từ, từng con số trong JSON dữ liệu dưới đây và điền chi tiết mọi lỗi phát hiện được vào trường 'ghi_chu_loi' (với đoạn văn) hoặc phần tử cuối cùng của mỗi hàng (với bảng biểu). "
-        "Các tiêu chí BẮT BUỘC phải soi kỹ:\n"
-        "1. Lỗi chính tả tiếng Việt: sai dấu thanh (hỏi/ngã), sai phụ âm (l/n, s/x, tr/ch, r/d/gi, c/k/q), viết sai tên đơn vị hành chính, từ viết tắt tối nghĩa hoặc chữ mờ không chắc chắn.\n"
-        "2. Lỗi số điện thoại: SĐT di động VN phải đủ 10 số và bắt đầu bằng 03, 05, 07, 08, 09; báo rõ nếu thiếu số, thừa số hoặc sai đầu số.\n"
-        "3. Lỗi CCCD/CMND: CCCD phải đủ 12 chữ số (bắt đầu bằng 0), CMND cũ 9 số; báo rõ nếu thiếu/thừa chữ số.\n"
-        "4. Lỗi ký hiệu loại đất & diện tích: Kiểm tra mã đất theo Luật Đất đai (ONT, ODT, CLN, LUC, LUK, BHK, HNK, RSX, RPH, NTS, DGT, DTL...); báo rõ nếu ký hiệu lạ hoặc diện tích viết sai định dạng.\n"
-        "5. Yêu cầu: GIỮ NGUYÊN 100% nội dung gốc đã trích xuất, chỉ bổ sung chi tiết lỗi vào cột/trường ghi chú (ví dụ: 'Sai chính tả: \"thửa đắt\" -> \"thửa đất\"; SĐT thiếu 1 số (9 số)'). Nếu hoàn toàn chuẩn xác thì để trống \"\".\n"
-        f"Dữ liệu cần rà soát:\n{json.dumps({'khoi_noi_dung': blocks}, ensure_ascii=False)}"
-    )
+    audit_prompt = "Bạn là chuyên gia rà soát chính tả và thẩm định hồ sơ đất đai tiếng Việt cực kỳ khắt khe. Kiểm tra từng từ, từng con số trong JSON dưới đây và điền chi tiết mọi lỗi phát hiện được vào 'ghi_chu_loi' (với đoạn văn) hoặc phần tử cuối mỗi hàng (với bảng). Soi kỹ: 1. Sai dấu thanh, sai phụ âm (l/n, s/x, tr/ch, r/d/gi, c/k/q), sai tên đơn vị hành chính, chữ mờ. 2. SĐT di động VN phải đủ 10 số, đúng đầu số 03/05/07/08/09. 3. CCCD đủ 12 số (bắt đầu bằng 0), CMND 9 số. 4. Mã loại đất theo Luật Đất đai (ONT, ODT, CLN, LUC, LUK, BHK, HNK, RSX, RPH, NTS, DGT, DTL...). GIỮ NGUYÊN 100% nội dung gốc, chỉ bổ sung chi tiết lỗi (ví dụ: 'Sai chính tả: thửa đắt -> thửa đất'). Nếu chuẩn thì để trống \"\". Dữ liệu:\n" + json.dumps({"khoi_noi_dung": blocks}, ensure_ascii=False)
     res = call_gemini(client, "Rà soát lỗi chuyên sâu", audit_prompt, box)
     audited = json.loads(res.text)
-    if isinstance(audited, dict) and "khoi_noi_dung" in audited:
-        return audited["khoi_noi_dung"]
-    return blocks
+    return audited["khoi_noi_dung"] if (isinstance(audited, dict) and "khoi_noi_dung" in audited) else blocks
 
 if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="primary"):
     if not api_key:
@@ -244,24 +232,21 @@ if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="pr
 
 if st.session_state.get("blocks"):
     blks = st.session_state["blocks"]
-    st.subheader("📄 Xem trước nội dung đã số hóa theo đúng bản gốc")
-    for b in blks:
-        t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
-        if t == "tieu_de":
-            st.markdown(f"### {b.get('noi_dung', '')}")
-        elif t == "bang" and b.get("cot"):
-            cols, rows = b["cot"], b.get("hang", [])
-            hdrs = cols + (["Kiểm tra / Ghi chú"] if check_spell else [])
-            nrows = []
-            for r in rows:
-                vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
-                row_data = [str(vals[i]) if i < len(vals) else "" for i in range(len(cols))]
-                if check_spell:
-                    row_data.append(str(vals[len(cols)]) if len(vals) > len(cols) else "")
-                nrows.append(row_data)
-            st.dataframe(pd.DataFrame(nrows, columns=hdrs), use_container_width=True)
-        else:
-            txt = str(b.get("noi_dung", ""))
-            st.markdown(f"{txt}  :red[*(⚠️ Kiểm tra: {note})*]") if (check_spell and note) else st.write(txt)
     c1, c2, c3 = st.columns(3)
-    c1.download_button("📥 Tải file Word (.docx)", make_word(blks, check_spell), "VanBan_NguyenVan.docx")
+    c1.download_button("📥 Tải file Word (.docx)", make_word(blks, check_spell), "VanBan_NguyenVan.docx", use_container_width=True)
+    c2.download_button("📥 Tải file Excel (.xlsx)", make_excel(blks, check_spell), "VanBan_NguyenVan.xlsx", use_container_width=True)
+    c3.download_button("📥 Tải file PDF (.pdf)", make_pdf(blks, check_spell), "VanBan_NguyenVan.pdf", use_container_width=True)
+
+    with st.expander("👁️ Bấm để mở rộng / thu gọn bản xem trước nội dung chi tiết", expanded=False):
+        for b in blks:
+            t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
+            if t == "tieu_de":
+                st.markdown(f"**{b.get('noi_dung', '')}**")
+            elif t == "bang" and b.get("cot"):
+                cols, rows = b["cot"], b.get("hang", [])
+                hdrs = cols + (["Kiểm tra / Ghi chú"] if check_spell else [])
+                nrows = [[str((r if isinstance(r, list) else [r.get(c, "") for c in cols])[i]) if i < len(r) else "" for i in range(len(cols))] + ([str((r if isinstance(r, list) else [r.get(c, "") for c in cols])[len(cols)]) if len(r) > len(cols) else ""] if check_spell else []) for r in rows]
+                st.dataframe(pd.DataFrame(nrows, columns=hdrs), use_container_width=True)
+            else:
+                txt = str(b.get("noi_dung", ""))
+                st.markdown(f"{txt}  :red[*(⚠️ {note})*]") if (check_spell and note) else st.write(txt)
