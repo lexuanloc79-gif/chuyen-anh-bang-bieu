@@ -6,7 +6,7 @@ from docx.shared import RGBColor, Pt
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
-from openpyxl.styles import PatternFill, Font, Alignment
+from openpyxl.styles import PatternFill, Font
 from fpdf import FPDF
 from google import genai
 from google.genai import types
@@ -18,7 +18,6 @@ st.title("📄 Số Hóa Nguyên Văn Tài Liệu (Chữ In + Chữ Viết Tay +
 default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
 api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password", help="Nhập mã API Key của bạn nếu chưa cấu hình sẵn trên hệ thống")
 check_spell = st.sidebar.checkbox("🔍 Bật tô vàng & ghi chú kiểm tra lỗi chính tả / số liệu bất thường", value=True)
-
 uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF cần đọc và chép lại nguyên văn:", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
 
 def call_gemini_with_retry(client, content_part, prompt, status_box):
@@ -45,10 +44,8 @@ def call_gemini_with_retry(client, content_part, prompt, status_box):
 
 def create_word_bytes(blocks, show_notes):
     doc = Document()
-    style = doc.styles["Normal"]
-    style.font.name = "Times New Roman"
-    style.font.size = Pt(12)
-
+    doc.styles["Normal"].font.name = "Times New Roman"
+    doc.styles["Normal"].font.size = Pt(12)
     for b in blocks:
         b_type = b.get("loai", "doan_van")
         note = str(b.get("ghi_chu_loi", "")).strip()
@@ -59,15 +56,13 @@ def create_word_bytes(blocks, show_notes):
             run.bold = True
             run.font.size = Pt(13)
         elif b_type == "bang":
-            cols = b.get("cot", [])
-            rows = b.get("hang", [])
+            cols, rows = b.get("cot", []), b.get("hang", [])
             if cols:
                 all_cols = cols + (["Kiểm tra / Ghi chú"] if show_notes else [])
                 table = doc.add_table(rows=1, cols=len(all_cols))
                 table.style = "Table Grid"
                 for i, h in enumerate(all_cols):
-                    run = table.rows[0].cells[i].paragraphs[0].add_run(str(h))
-                    run.bold = True
+                    table.rows[0].cells[i].paragraphs[0].add_run(str(h)).bold = True
                 for r in rows:
                     row_cells = table.add_row().cells
                     r_vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
@@ -105,13 +100,11 @@ def create_excel_bytes(blocks, show_notes):
         header_fill = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
         red_font = Font(color="9C0006", bold=True)
         bold_font = Font(bold=True)
-
         for b in blocks:
             b_type = b.get("loai", "doan_van")
             note = str(b.get("ghi_chu_loi", "")).strip()
             if b_type == "bang":
-                cols = b.get("cot", [])
-                rows = b.get("hang", [])
+                cols, rows = b.get("cot", []), b.get("hang", [])
                 if cols:
                     all_cols = cols + (["Kiểm tra / Ghi chú"] if show_notes else [])
                     for c_idx, h in enumerate(all_cols, start=1):
@@ -123,8 +116,7 @@ def create_excel_bytes(blocks, show_notes):
                         r_vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
                         row_note = str(r_vals[len(cols)]) if len(r_vals) > len(cols) else ""
                         for c_idx in range(len(cols)):
-                            val = str(r_vals[c_idx]) if c_idx < len(r_vals) else ""
-                            cell = ws.cell(row=curr_row, column=c_idx + 1, value=val)
+                            cell = ws.cell(row=curr_row, column=c_idx + 1, value=str(r_vals[c_idx]) if c_idx < len(r_vals) else "")
                             if show_notes and row_note.strip():
                                 cell.fill = yellow_fill
                         if show_notes:
@@ -135,8 +127,7 @@ def create_excel_bytes(blocks, show_notes):
                         curr_row += 1
                     curr_row += 1
             else:
-                text = str(b.get("noi_dung", ""))
-                cell = ws.cell(row=curr_row, column=1, value=text)
+                cell = ws.cell(row=curr_row, column=1, value=str(b.get("noi_dung", "")))
                 if b_type == "tieu_de":
                     cell.font = bold_font
                 if show_notes and note:
@@ -144,7 +135,6 @@ def create_excel_bytes(blocks, show_notes):
                     n_cell.font = red_font
                     n_cell.fill = yellow_fill
                 curr_row += 1
-
         for col in ws.columns:
             max_len = max((len(str(c.value or "")) for c in col), default=12)
             ws.column_dimensions[col[0].column_letter].width = min(max(max_len + 4, 15), 55)
@@ -163,7 +153,6 @@ def create_pdf_bytes(blocks, show_notes):
     pdf.add_page()
     pdf.add_font("DejaVu", "", font_path)
     pdf.add_font("DejaVu", "B", font_path)
-
     for b in blocks:
         b_type = b.get("loai", "doan_van")
         note = str(b.get("ghi_chu_loi", "")).strip()
@@ -172,8 +161,7 @@ def create_pdf_bytes(blocks, show_notes):
             pdf.multi_cell(0, 7, str(b.get("noi_dung", "")), align="C")
             pdf.ln(1)
         elif b_type == "bang":
-            cols = b.get("cot", [])
-            rows = b.get("hang", [])
+            cols, rows = b.get("cot", []), b.get("hang", [])
             if cols:
                 all_cols = cols + (["Kiểm tra"] if show_notes else [])
                 pdf.set_font("DejaVu", "B", 8)
@@ -200,12 +188,13 @@ def create_pdf_bytes(blocks, show_notes):
                 pdf.ln(3)
         else:
             pdf.set_font("DejaVu", "", 10)
-            text = str(b.get("noi_dung", ""))
-            if show_notes and note:
-                text += f" [Kiểm tra: {note}]"
+            text = str(b.get("noi_dung", "")) + (f" [Kiểm tra: {note}]" if (show_notes and note) else "")
             pdf.multi_cell(0, 6, text)
             pdf.ln(1)
     return bytes(pdf.output())
 
-def render_download_buttons(blocks, show_notes):
-    c1, c2, c3 = st.columns(3)
+if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="primary"):
+    if not api_key:
+        st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
+    elif not uploaded_files:
+        st.warning("⚠️ Vui lòng tải lên ít nhất 1 file ảnh hoặc PDF!")
