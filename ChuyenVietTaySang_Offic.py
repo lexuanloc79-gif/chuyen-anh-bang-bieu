@@ -96,7 +96,7 @@ def create_word_bytes(rows, header_info):
 def ensure_vietnamese_font():
     font_path = "DejaVuSans.ttf"
     if not os.path.exists(font_path):
-        url = "https://githubusercontent.com"
+       url = "https://raw." + "githubusercontent.com" + "/reingart/pyfpdf/master/fpdf/font/DejaVuSans.ttf"
         urllib.request.urlretrieve(url, font_path)
     return font_path
 def create_pdf_bytes(rows, header_info):
