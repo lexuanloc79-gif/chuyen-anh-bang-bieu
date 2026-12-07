@@ -12,173 +12,154 @@ from google import genai
 from google.genai import types
 from PIL import Image
 
-st.set_page_config(page_title="Số Hóa Nguyên Văn Ảnh & PDF Sang Word / Excel / PDF", page_icon="📄", layout="wide")
+st.set_page_config(page_title="Số Hóa Nguyên Văn Ảnh & PDF", page_icon="📄", layout="wide")
 st.title("📄 Số Hóa Nguyên Văn Tài Liệu (Chữ In + Chữ Viết Tay + Bảng Biểu)")
 
 default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
 api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password")
 check_spell = st.sidebar.checkbox("🔍 Bật tô vàng & ghi chú kiểm tra lỗi chính tả", value=True)
-uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF cần đọc và chép lại nguyên văn:", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
+uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF cần đọc nguyên văn:", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
 
-def call_gemini_with_retry(client, content_part, prompt, status_box):
-    models = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]
-    last_error = None
-    for model_name in models:
-        for attempt in range(5):
+def call_gemini(client, part, prompt, box):
+    last_err = None
+    for m in ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]:
+        for i in range(5):
             try:
-                return client.models.generate_content(
-                    model=model_name,
-                    contents=[content_part, prompt],
-                    config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1)
-                )
+                return client.models.generate_content(model=m, contents=[part, prompt], config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1))
             except Exception as e:
-                last_error = e
+                last_err = e
                 if any(k in str(e) for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]):
-                    wait_sec = 5 * (attempt + 1)
-                    status_box.warning(f"⏳ Máy chủ bận ({model_name}), thử lại sau {wait_sec}s ({attempt+1}/5)...")
-                    time.sleep(wait_sec)
+                    box.warning(f"⏳ Máy chủ bận ({m}), thử lại sau {5*(i+1)}s ({i+1}/5)...")
+                    time.sleep(5 * (i + 1))
                     continue
                 break
-    raise last_error
+    raise last_err
 
-def create_word_bytes(blocks, show_notes):
+def make_word(blocks, notes):
     doc = Document()
-    doc.styles["Normal"].font.name = "Times New Roman"
-    doc.styles["Normal"].font.size = Pt(12)
+    doc.styles["Normal"].font.name, doc.styles["Normal"].font.size = "Times New Roman", Pt(12)
     for b in blocks:
-        b_type = b.get("loai", "doan_van")
-        note = str(b.get("ghi_chu_loi", "")).strip()
-        if b_type == "tieu_de":
+        t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
+        if t == "tieu_de":
             p = doc.add_paragraph()
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            run = p.add_run(str(b.get("noi_dung", "")))
-            run.bold = True
-            run.font.size = Pt(13)
-        elif b_type == "bang":
-            cols, rows = b.get("cot", []), b.get("hang", [])
-            if cols:
-                all_cols = cols + (["Kiểm tra / Ghi chú"] if show_notes else [])
-                table = doc.add_table(rows=1, cols=len(all_cols))
-                table.style = "Table Grid"
-                for i, h in enumerate(all_cols):
-                    table.rows[0].cells[i].paragraphs[0].add_run(str(h)).bold = True
-                for r in rows:
-                    row_cells = table.add_row().cells
-                    r_vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
-                    for i in range(len(cols)):
-                        row_cells[i].text = str(r_vals[i]) if i < len(r_vals) else ""
-                    if show_notes:
-                        row_note = str(r_vals[len(cols)]) if len(r_vals) > len(cols) else ""
-                        row_cells[-1].text = row_note
-                        if row_note.strip():
-                            for cell in row_cells:
-                                cell._tc.get_or_add_tcPr().append(parse_xml('<w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/>'))
-                            for run in row_cells[-1].paragraphs[0].runs:
-                                run.font.color.rgb = RGBColor(156, 0, 6)
-                                run.bold = True
-                doc.add_paragraph()
+            r = p.add_run(str(b.get("noi_dung", "")))
+            r.bold, r.font.size = True, Pt(13)
+        elif t == "bang" and b.get("cot"):
+            cols, rows = b["cot"], b.get("hang", [])
+            hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else [])
+            tbl = doc.add_table(rows=1, cols=len(hdrs))
+            tbl.style = "Table Grid"
+            for i, h in enumerate(hdrs):
+                tbl.rows[0].cells[i].paragraphs[0].add_run(str(h)).bold = True
+            for r in rows:
+                cells = tbl.add_row().cells
+                vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+                for i in range(len(cols)):
+                    cells[i].text = str(vals[i]) if i < len(vals) else ""
+                if notes:
+                    rn = str(vals[len(cols)]) if len(vals) > len(cols) else ""
+                    cells[-1].text = rn
+                    if rn.strip():
+                        for c in cells:
+                            c._tc.get_or_add_tcPr().append(parse_xml('<w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/>'))
+                        for run in cells[-1].paragraphs[0].runs:
+                            run.font.color.rgb, run.bold = RGBColor(156, 0, 6), True
+            doc.add_paragraph()
         else:
             p = doc.add_paragraph(str(b.get("noi_dung", "")))
-            if show_notes and note:
-                r_note = p.add_run(f"  [⚠️ Kiểm tra: {note}]")
-                r_note.font.color.rgb = RGBColor(156, 0, 6)
-                r_note.italic = True
-    output = io.BytesIO()
-    doc.save(output)
-    return output.getvalue()
+            if notes and note:
+                rn = p.add_run(f"  [⚠️ Kiểm tra: {note}]")
+                rn.font.color.rgb, rn.italic = RGBColor(156, 0, 6), True
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
 
-def create_excel_bytes(blocks, show_notes):
-    output = io.BytesIO()
-    with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        ws = writer.book.create_sheet(title="VanBanDayDu")
-        if "Sheet" in writer.book.sheetnames:
-            del writer.book["Sheet"]
-        curr_row = 1
-        y_fill = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
-        h_fill = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
-        r_font, b_font = Font(color="9C0006", bold=True), Font(bold=True)
+def make_excel(blocks, notes):
+    out = io.BytesIO()
+    with pd.ExcelWriter(out, engine="openpyxl") as w:
+        ws = w.book.create_sheet("VanBanDayDu")
+        if "Sheet" in w.book.sheetnames:
+            del w.book["Sheet"]
+        row_i = 1
+        yf, hf = PatternFill("solid", start_color="FFF2CC", end_color="FFF2CC"), PatternFill("solid", start_color="D9E1F2", end_color="D9E1F2")
+        rf, bf = Font(color="9C0006", bold=True), Font(bold=True)
         for b in blocks:
-            b_type = b.get("loai", "doan_van")
-            note = str(b.get("ghi_chu_loi", "")).strip()
-            if b_type == "bang":
-                cols, rows = b.get("cot", []), b.get("hang", [])
-                if cols:
-                    all_cols = cols + (["Kiểm tra / Ghi chú"] if show_notes else [])
-                    for c_idx, h in enumerate(all_cols, start=1):
-                        c = ws.cell(row=curr_row, column=c_idx, value=str(h))
-                        c.font, c.fill = b_font, h_fill
-                    curr_row += 1
-                    for r in rows:
-                        r_vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
-                        row_note = str(r_vals[len(cols)]) if len(r_vals) > len(cols) else ""
-                        for c_idx in range(len(cols)):
-                            c = ws.cell(row=curr_row, column=c_idx + 1, value=str(r_vals[c_idx]) if c_idx < len(r_vals) else "")
-                            if show_notes and row_note.strip():
-                                c.fill = y_fill
-                        if show_notes:
-                            nc = ws.cell(row=curr_row, column=len(cols) + 1, value=row_note)
-                            if row_note.strip():
-                                nc.fill, nc.font = y_fill, r_font
-                        curr_row += 1
-                    curr_row += 1
+            t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
+            if t == "bang" and b.get("cot"):
+                cols, rows = b["cot"], b.get("hang", [])
+                hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else [])
+                for ci, h in enumerate(hdrs, 1):
+                    c = ws.cell(row_i, ci, str(h))
+                    c.font, c.fill = bf, hf
+                row_i += 1
+                for r in rows:
+                    vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+                    rn = str(vals[len(cols)]) if len(vals) > len(cols) else ""
+                    for ci in range(len(cols)):
+                        c = ws.cell(row_i, ci + 1, str(vals[ci]) if ci < len(vals) else "")
+                        if notes and rn.strip():
+                            c.fill = yf
+                    if notes:
+                        nc = ws.cell(row_i, len(cols) + 1, rn)
+                        if rn.strip():
+                            nc.fill, nc.font = yf, rf
+                    row_i += 1
+                row_i += 1
             else:
-                c = ws.cell(row=curr_row, column=1, value=str(b.get("noi_dung", "")))
-                if b_type == "tieu_de":
-                    c.font = b_font
-                if show_notes and note:
-                    nc = ws.cell(row=curr_row, column=2, value=f"⚠️ {note}")
-                    nc.font, nc.fill = r_font, y_fill
-                curr_row += 1
+                c = ws.cell(row_i, 1, str(b.get("noi_dung", "")))
+                if t == "tieu_de":
+                    c.font = bf
+                if notes and note:
+                    nc = ws.cell(row_i, 2, f"⚠️ {note}")
+                    nc.font, nc.fill = rf, yf
+                row_i += 1
         for col in ws.columns:
-            max_len = max((len(str(c.value or "")) for c in col), default=12)
-            ws.column_dimensions[col[0].column_letter].width = min(max(max_len + 4, 15), 55)
-    return output.getvalue()
+            ws.column_dimensions[col[0].column_letter].width = min(max(max((len(str(c.value or "")) for c in col), default=12) + 4, 15), 55)
+    return out.getvalue()
 
-def create_pdf_bytes(blocks, show_notes):
-    font_path = "DejaVuSans.ttf"
-    if not os.path.exists(font_path):
-        urllib.request.urlretrieve("https://github.com", font_path)
-    pdf = FPDF(orientation="P", unit="mm", format="A4")
+def make_pdf(blocks, notes):
+    fp = "DejaVuSans.ttf"
+    if not os.path.exists(fp):
+        urllib.request.urlretrieve("".join(["https://github.com", "dejavu-fonts/raw/master/ttf/DejaVuSans.ttf"]), fp)
+    pdf = FPDF("P", "mm", "A4")
     pdf.add_page()
-    pdf.add_font("DejaVu", "", font_path)
-    pdf.add_font("DejaVu", "B", font_path)
+    pdf.add_font("DejaVu", "", fp)
+    pdf.add_font("DejaVu", "B", fp)
     for b in blocks:
-        b_type = b.get("loai", "doan_van")
-        note = str(b.get("ghi_chu_loi", "")).strip()
-        if b_type == "tieu_de":
+        t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
+        if t == "tieu_de":
             pdf.set_font("DejaVu", "B", 12)
             pdf.multi_cell(0, 7, str(b.get("noi_dung", "")), align="C")
             pdf.ln(1)
-        elif b_type == "bang":
-            cols, rows = b.get("cot", []), b.get("hang", [])
-            if cols:
-                all_cols = cols + (["Kiểm tra"] if show_notes else [])
-                pdf.set_font("DejaVu", "B", 8)
-                pdf.set_fill_color(230, 230, 230)
-                with pdf.table(text_align="LEFT", line_height=5) as table:
-                    hdr = table.row()
-                    for h in all_cols:
-                        hdr.cell(str(h))
-                    pdf.set_font("DejaVu", "", 8)
-                    for r in rows:
-                        r_vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
-                        row_note = str(r_vals[len(cols)]) if len(r_vals) > len(cols) else ""
-                        row = table.row()
-                        pdf.set_fill_color(255, 242, 204) if (show_notes and row_note.strip()) else pdf.set_fill_color(255, 255, 255)
-                        for i in range(len(cols)):
-                            row.cell(str(r_vals[i]) if i < len(r_vals) else "")
-                        if show_notes:
-                            if row_note.strip():
-                                pdf.set_text_color(156, 0, 6)
-                                row.cell(row_note)
-                                pdf.set_text_color(0, 0, 0)
-                            else:
-                                row.cell("")
-                pdf.ln(3)
+        elif t == "bang" and b.get("cot"):
+            cols, rows = b["cot"], b.get("hang", [])
+            hdrs = cols + (["Kiểm tra"] if notes else [])
+            pdf.set_font("DejaVu", "B", 8)
+            pdf.set_fill_color(230, 230, 230)
+            with pdf.table(text_align="LEFT", line_height=5) as tbl:
+                hr = tbl.row()
+                for h in hdrs:
+                    hr.cell(str(h))
+                pdf.set_font("DejaVu", "", 8)
+                for r in rows:
+                    vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+                    rn = str(vals[len(cols)]) if len(vals) > len(cols) else ""
+                    row = tbl.row()
+                    pdf.set_fill_color(255, 242, 204) if (notes and rn.strip()) else pdf.set_fill_color(255, 255, 255)
+                    for i in range(len(cols)):
+                        row.cell(str(vals[i]) if i < len(vals) else "")
+                    if notes:
+                        if rn.strip():
+                            pdf.set_text_color(156, 0, 6)
+                            row.cell(rn)
+                            pdf.set_text_color(0, 0, 0)
+                        else:
+                            row.cell("")
+            pdf.ln(3)
         else:
             pdf.set_font("DejaVu", "", 10)
-            text = str(b.get("noi_dung", "")) + (f" [Kiểm tra: {note}]" if (show_notes and note) else "")
-            pdf.multi_cell(0, 6, text)
+            pdf.multi_cell(0, 6, str(b.get("noi_dung", "")) + (f" [Kiểm tra: {note}]" if (notes and note) else ""))
             pdf.ln(1)
     return bytes(pdf.output())
 
@@ -190,7 +171,20 @@ if st.button("🚀 ĐỌC & CHÉP NGUYÊN VĂN TOÀN BỘ TÀI LIỆU", type="pr
     else:
         try:
             client = genai.Client(api_key=api_key)
-            all_blocks = []
-            total = len(uploaded_files)
-            progress_bar = st.progress(0)
-            status_box = st.empty()
+            all_blocks, total = [], len(uploaded_files)
+            pbar, box = st.progress(0), st.empty()
+            prompt = 'Hãy đọc và chép lại NGUYÊN VĂN 100% toàn bộ nội dung trong tài liệu/hình ảnh tiếng Việt này theo đúng thứ tự từ trên xuống dưới, từ trái sang phải (bao gồm CẢ chữ đánh máy/chữ in lẫn chữ viết tay điền thêm, quốc hiệu, tiêu đề, căn cứ, nội dung văn bản, bảng biểu và phần ký tên). KHÔNG tóm tắt, KHÔNG lược bỏ chữ nào, giữ nguyên số 0 ở đầu SĐT/CCCD/mã số. Trả về JSON: {"khoi_noi_dung": [{"loai": "tieu_de", "noi_dung": "Tiêu đề / Quốc hiệu", "ghi_chu_loi": ""}, {"loai": "doan_van", "noi_dung": "Nguyên văn đoạn chữ in hoặc viết tay", "ghi_chu_loi": "Ghi lỗi chính tả/chữ mờ nếu có"}, {"loai": "bang", "cot": ["Cột 1", "Cột 2"], "hang": [["giá trị 1", "giá trị 2", "ghi chú lỗi hàng này nếu có"]]}]}'
+            for idx, f in enumerate(uploaded_files):
+                box.info(f"🔄 Đang đọc nguyên văn file {idx+1}/{total}: **{f.name}**...")
+                part = types.Part.from_bytes(data=f.getvalue(), mime_type="application/pdf") if f.name.lower().endswith(".pdf") else Image.open(f)
+                if not isinstance(part, types.Part):
+                    part.thumbnail((2000, 2000))
+                res = call_gemini(client, part, prompt, box)
+                raw = json.loads(res.text)
+                items = raw if isinstance(raw, list) else [raw]
+                if total > 1:
+                    all_blocks.append({"loai": "tieu_de", "noi_dung": f"--- TỆP: {f.name} ---", "ghi_chu_loi": ""})
+                for it in items:
+                    if isinstance(it, dict) and "khoi_noi_dung" in it:
+                        all_blocks.extend(it["khoi_noi_dung"])
+                    elif isinstance(it, dict) and "loai" in it:
