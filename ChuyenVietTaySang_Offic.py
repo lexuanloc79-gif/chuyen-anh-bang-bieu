@@ -1,4 +1,4 @@
-import streamlit as st
+mport streamlit as st
 import os, json, time, io, urllib.request
 import pandas as pd
 from docx import Document
@@ -11,14 +11,14 @@ from google import genai
 from google.genai import types
 from PIL import Image
 
-st.set_page_config(page_title="Chuyển Ảnh Bảng Biểu Sang Excel / Word / PDF", page_icon="📄", layout="wide")
-st.title("📄 Chuyển Ảnh Bảng Biểu Viết Tay Sang Excel / Word / PDF")
+st.set_page_config(page_title="Chuyển Ảnh & PDF Bảng Biểu Sang Excel / Word / PDF", page_icon="📄", layout="wide")
+st.title("📄 Chuyển Ảnh & PDF Bảng Biểu Viết Tay Sang Excel / Word / PDF")
 
 default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
 api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password", help="Nhập mã API Key của bạn nếu chưa cấu hình sẵn trên hệ thống")
-uploaded_files = st.file_uploader("1. Chọn các file ảnh bảng biểu (có thể chọn nhiều ảnh cùng lúc):", type=["png", "jpg", "jpeg", "webp"], accept_multiple_files=True)
+uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF bảng biểu (có thể chọn nhiều file cùng lúc):", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
 
-def call_gemini_with_retry(client, img, prompt, status_box):
+def call_gemini_with_retry(client, content_part, prompt, status_box):
     models_to_try = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]
     last_error = None
     for model_name in models_to_try:
@@ -26,7 +26,7 @@ def call_gemini_with_retry(client, img, prompt, status_box):
             try:
                 return client.models.generate_content(
                     model=model_name,
-                    contents=[img, prompt],
+                    contents=[content_part, prompt],
                     config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1)
                 )
             except Exception as e:
@@ -137,7 +137,7 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
     if not api_key:
         st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
     elif not uploaded_files:
-        st.warning("⚠️ Vui lòng tải lên ít nhất 1 file ảnh!")
+        st.warning("⚠️ Vui lòng tải lên ít nhất 1 file ảnh hoặc PDF!")
     else:
         try:
             client = genai.Client(api_key=api_key)
@@ -146,13 +146,18 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             total = len(uploaded_files)
             progress_bar = st.progress(0)
             status_box = st.empty()
-            prompt = 'Hãy đọc hình ảnh bảng kê viết tay tiếng Việt này, trích xuất dữ liệu và KIỂM TRA CHÍNH TẢ / DỮ LIỆU BẤT THƯỜNG thành JSON: {"nguoi_dan_dac": "", "nguoi_hiep_thuong": "", "danh_sach": [{"dinh_danh": "", "chu_sd": "", "dat_ht": "", "ghi_chu": "", "canh_bao": "Ghi rõ lỗi chính tả, chữ mờ khó đọc, sai ký hiệu đất hoặc SĐT thiếu/thừa số. Để trống nếu bình thường"}]}. Giữ nguyên số 0 đầu SĐT.'
+            prompt = 'Hãy đọc toàn bộ các trang của hình ảnh / tài liệu PDF bảng kê viết tay tiếng Việt này, trích xuất dữ liệu và KIỂM TRA CHÍNH TẢ / DỮ LIỆU BẤT THƯỜNG thành JSON: {"nguoi_dan_dac": "", "nguoi_hiep_thuong": "", "danh_sach": [{"dinh_danh": "", "chu_sd": "", "dat_ht": "", "ghi_chu": "", "canh_bao": "Ghi rõ lỗi chính tả, chữ mờ khó đọc, sai ký hiệu đất hoặc SĐT thiếu/thừa số. Để trống nếu bình thường"}]}. Giữ nguyên số 0 đầu SĐT.'
 
             for idx, uploaded_file in enumerate(uploaded_files):
-                status_box.info(f"🔄 Đang xử lý ảnh {idx+1}/{total}: **{uploaded_file.name}**...")
-                img = Image.open(uploaded_file)
-                img.thumbnail((1600, 1600))
-                response = call_gemini_with_retry(client, img, prompt, status_box)
+                status_box.info(f"🔄 Đang xử lý file {idx+1}/{total}: **{uploaded_file.name}**...")
+                if uploaded_file.name.lower().endswith(".pdf"):
+                    content_part = types.Part.from_bytes(data=uploaded_file.getvalue(), mime_type="application/pdf")
+                else:
+                    img = Image.open(uploaded_file)
+                    img.thumbnail((1600, 1600))
+                    content_part = img
+
+                response = call_gemini_with_retry(client, content_part, prompt, status_box)
                 data = json.loads(response.text)
                 if data.get("nguoi_dan_dac") and not header_info["nguoi_dan_dac"]:
                     header_info["nguoi_dan_dac"] = data["nguoi_dan_dac"]
@@ -182,6 +187,3 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             with col2:
                 st.download_button("📥 Tải file Word (.docx)", data=create_word_bytes(all_rows, header_info), file_name="KetQua_DatDai.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
             with col3:
-                st.download_button("📥 Tải file PDF (.pdf)", data=create_pdf_bytes(all_rows, header_info), file_name="KetQua_DatDai.pdf", mime="application/pdf")
-        except Exception as e:
-            st.error(f"❌ Có lỗi xảy ra: {e}")
