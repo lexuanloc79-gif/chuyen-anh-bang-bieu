@@ -148,7 +148,7 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             total = len(uploaded_files)
             progress_bar = st.progress(0)
             status_box = st.empty()
-            prompt = 'Hãy đọc chính xác toàn bộ nội dung bảng biểu trong ảnh/PDF tiếng Việt này theo đúng cấu trúc thực tế của văn bản (KHÔNG tự ý đổi tên cột hay ép sang mẫu khác). Trả về JSON chuẩn: {"tieu_de": "Tiêu đề chính của văn bản nếu có", "thong_tin_chung": ["Các dòng thông tin đầu trang như cơ quan, ngày tháng, người dẫn đạc... nếu có"], "du_lieu": [{"Tên cột đúng như trong văn bản 1": "giá trị", "Tên cột 2": "giá trị", "Cảnh báo / Lỗi chính tả": "Ghi rõ lỗi chính tả, chữ mờ, sai định dạng SĐT/CCCD nếu có, để trống nếu bình thường"}]}. Giữ nguyên số 0 ở đầu SĐT, CCCD, mã định danh.'
+            prompt = 'Hãy đọc chính xác toàn bộ nội dung bảng biểu trong ảnh/PDF tiếng Việt này theo đúng cấu trúc thực tế của văn bản (KHÔNG tự ý đổi tên cột hay ép sang mẫu khác). Trả về duy nhất 1 JSON Object (không bọc trong mảng list): {"tieu_de": "Tiêu đề chính của văn bản nếu có", "thong_tin_chung": ["Các dòng thông tin đầu trang như cơ quan, ngày tháng, người dẫn đạc... nếu có"], "du_lieu": [{"Tên cột đúng như trong văn bản 1": "giá trị", "Tên cột 2": "giá trị", "Cảnh báo / Lỗi chính tả": "Ghi rõ lỗi chính tả, chữ mờ, sai định dạng SĐT/CCCD nếu có, để trống nếu bình thường"}]}. Giữ nguyên số 0 ở đầu SĐT, CCCD, mã định danh.'
 
             for idx, uploaded_file in enumerate(uploaded_files):
                 status_box.info(f"🔄 Đang xử lý file {idx+1}/{total}: **{uploaded_file.name}**...")
@@ -160,14 +160,24 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
                     content_part = img
 
                 response = call_gemini_with_retry(client, content_part, prompt, status_box)
-                data = json.loads(response.text)
-                if data.get("tieu_de") and not doc_title:
-                    doc_title = data["tieu_de"]
-                for m in data.get("thong_tin_chung", []):
-                    if m and m not in meta_lines:
-                        meta_lines.append(m)
-                for row in data.get("du_lieu", []):
-                    all_rows.append(row)
+                raw_data = json.loads(response.text)
+                items = raw_data if isinstance(raw_data, list) else [raw_data]
+
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    if "du_lieu" in item and isinstance(item["du_lieu"], list):
+                        if item.get("tieu_de") and not doc_title:
+                            doc_title = str(item["tieu_de"])
+                        for m in item.get("thong_tin_chung", []):
+                            if m and str(m) not in meta_lines:
+                                meta_lines.append(str(m))
+                        for row in item["du_lieu"]:
+                            if isinstance(row, dict):
+                                all_rows.append(row)
+                    else:
+                        all_rows.append(item)
+
                 progress_bar.progress((idx + 1) / total)
                 if idx < total - 1:
                     time.sleep(1.5)
@@ -187,3 +197,4 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             render_download_buttons(df, doc_title, meta_lines)
         except Exception as e:
             st.error(f"❌ Có lỗi xảy ra: {e}")
+
