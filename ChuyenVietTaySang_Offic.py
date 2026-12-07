@@ -1,9 +1,5 @@
 import streamlit as st
-import os
-import json
-import time
-import io
-import urllib.request
+import os, json, time, io, urllib.request
 import pandas as pd
 from docx import Document
 from docx.shared import RGBColor
@@ -19,19 +15,8 @@ st.set_page_config(page_title="Chuyển Ảnh Bảng Biểu Sang Excel / Word / 
 st.title("📄 Chuyển Ảnh Bảng Biểu Viết Tay Sang Excel / Word / PDF")
 
 default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
-api_key = st.sidebar.text_input(
-    "🔑 Mã Gemini API Key:",
-    value=default_key,
-    type="password",
-    help="Nhập mã API Key của bạn nếu chưa cấu hình sẵn trên hệ thống"
-)
-
-uploaded_files = st.file_uploader(
-    "1. Chọn các file ảnh bảng biểu (có thể chọn nhiều ảnh cùng lúc):",
-    type=["png", "jpg", "jpeg", "webp"],
-    accept_multiple_files=True
-)
-
+api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password", help="Nhập mã API Key của bạn nếu chưa cấu hình sẵn trên hệ thống")
+uploaded_files = st.file_uploader("1. Chọn các file ảnh bảng biểu (có thể chọn nhiều ảnh cùng lúc):", type=["png", "jpg", "jpeg", "webp"], accept_multiple_files=True)
 
 def call_gemini_with_retry(client, img, prompt, status_box):
     models_to_try = ["gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]
@@ -42,10 +27,7 @@ def call_gemini_with_retry(client, img, prompt, status_box):
                 return client.models.generate_content(
                     model=model_name,
                     contents=[img, prompt],
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        temperature=0.1
-                    )
+                    config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1)
                 )
             except Exception as e:
                 last_error = e
@@ -57,7 +39,6 @@ def call_gemini_with_retry(client, img, prompt, status_box):
                     continue
                 break
     raise last_error
-
 
 def create_excel_bytes(df, header_info):
     output = io.BytesIO()
@@ -77,7 +58,6 @@ def create_excel_bytes(df, header_info):
         for col_letter, width in {"A": 15, "B": 35, "C": 15, "D": 25, "E": 45}.items():
             ws.column_dimensions[col_letter].width = width
     return output.getvalue()
-
 
 def create_word_bytes(rows, header_info):
     doc = Document()
@@ -109,14 +89,12 @@ def create_word_bytes(rows, header_info):
     doc.save(output)
     return output.getvalue()
 
-
 def ensure_vietnamese_font():
     font_path = "DejaVuSans.ttf"
     if not os.path.exists(font_path):
-        url = "https://githubusercontent.com"
+        url = "https://github.com"
         urllib.request.urlretrieve(url, font_path)
     return font_path
-
 
 def create_pdf_bytes(rows, header_info):
     font_path = ensure_vietnamese_font()
@@ -124,33 +102,25 @@ def create_pdf_bytes(rows, header_info):
     pdf.add_page()
     pdf.add_font("DejaVu", "", font_path)
     pdf.add_font("DejaVu", "B", font_path)
-
     pdf.set_font("DejaVu", "B", 14)
     pdf.cell(0, 10, "BẢNG TỔNG HỢP DỮ LIỆU ĐẤT ĐAI", new_x="LMARGIN", new_y="NEXT", align="C")
-
     pdf.set_font("DejaVu", "", 10)
     pdf.cell(0, 6, f"Người Dẫn Đạc: {header_info['nguoi_dan_dac']}", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, f"Người Hiệp Thương: {header_info['nguoi_hiep_thuong']}", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
-
     col_widths = [30, 65, 30, 62, 90]
     headers = ["Định Danh", "Chủ SD", "Đất HT", "Ghi chú", "Cảnh báo / Lỗi chính tả"]
-
     pdf.set_font("DejaVu", "B", 9)
     pdf.set_fill_color(230, 230, 230)
     with pdf.table(col_widths=col_widths, text_align="LEFT", line_height=6) as table:
         hdr_row = table.row()
         for h in headers:
             hdr_row.cell(h)
-
         pdf.set_font("DejaVu", "", 9)
         for r in rows:
             warn_text = str(r.get("canh_bao", "")).strip()
             row = table.row()
-            if warn_text:
-                pdf.set_fill_color(255, 242, 204)
-            else:
-                pdf.set_fill_color(255, 255, 255)
+            pdf.set_fill_color(255, 242, 204) if warn_text else pdf.set_fill_color(255, 255, 255)
             row.cell(str(r.get("dinh_danh", "")))
             row.cell(str(r.get("chu_sd", "")))
             row.cell(str(r.get("dat_ht", "")))
@@ -161,9 +131,7 @@ def create_pdf_bytes(rows, header_info):
                 pdf.set_text_color(0, 0, 0)
             else:
                 row.cell("")
-
     return bytes(pdf.output())
-
 
 if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
     if not api_key:
@@ -178,13 +146,7 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             total = len(uploaded_files)
             progress_bar = st.progress(0)
             status_box = st.empty()
-
-            prompt = (
-                'Hãy đọc hình ảnh bảng kê viết tay tiếng Việt này, trích xuất dữ liệu và KIỂM TRA CHÍNH TẢ / DỮ LIỆU BẤT THƯỜNG thành JSON: '
-                '{"nguoi_dan_dac": "", "nguoi_hiep_thuong": "", "danh_sach": [{"dinh_danh": "", "chu_sd": "", "dat_ht": "", "ghi_chu": "", '
-                '"canh_bao": "Ghi rõ lỗi chính tả, chữ mờ khó đọc, sai ký hiệu đất hoặc SĐT thiếu/thừa số. Để trống nếu bình thường"}]}. '
-                'Giữ nguyên số 0 đầu SĐT.'
-            )
+            prompt = 'Hãy đọc hình ảnh bảng kê viết tay tiếng Việt này, trích xuất dữ liệu và KIỂM TRA CHÍNH TẢ / DỮ LIỆU BẤT THƯỜNG thành JSON: {"nguoi_dan_dac": "", "nguoi_hiep_thuong": "", "danh_sach": [{"dinh_danh": "", "chu_sd": "", "dat_ht": "", "ghi_chu": "", "canh_bao": "Ghi rõ lỗi chính tả, chữ mờ khó đọc, sai ký hiệu đất hoặc SĐT thiếu/thừa số. Để trống nếu bình thường"}]}. Giữ nguyên số 0 đầu SĐT.'
 
             for idx, uploaded_file in enumerate(uploaded_files):
                 status_box.info(f"🔄 Đang xử lý ảnh {idx+1}/{total}: **{uploaded_file.name}**...")
@@ -192,15 +154,12 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
                 img.thumbnail((1600, 1600))
                 response = call_gemini_with_retry(client, img, prompt, status_box)
                 data = json.loads(response.text)
-
                 if data.get("nguoi_dan_dac") and not header_info["nguoi_dan_dac"]:
                     header_info["nguoi_dan_dac"] = data["nguoi_dan_dac"]
                 if data.get("nguoi_hiep_thuong") and not header_info["nguoi_hiep_thuong"]:
                     header_info["nguoi_hiep_thuong"] = data["nguoi_hiep_thuong"]
-
                 for row in data.get("danh_sach", []):
                     all_rows.append(row)
-
                 progress_bar.progress((idx + 1) / total)
                 if idx < total - 1:
                     time.sleep(1.5)
@@ -211,16 +170,7 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
                 if col not in df.columns:
                     df[col] = ""
             df = df[["dinh_danh", "chu_sd", "dat_ht", "ghi_chu", "canh_bao"]]
-            df.rename(
-                columns={
-                    "dinh_danh": "Định Danh",
-                    "chu_sd": "Chủ SD",
-                    "dat_ht": "Đất HT",
-                    "ghi_chu": "Ghi chú",
-                    "canh_bao": "Cảnh báo / Lỗi chính tả"
-                },
-                inplace=True
-            )
+            df.rename(columns={"dinh_danh": "Định Danh", "chu_sd": "Chủ SD", "dat_ht": "Đất HT", "ghi_chu": "Ghi chú", "canh_bao": "Cảnh báo / Lỗi chính tả"}, inplace=True)
 
             st.subheader("📊 Kết quả trích xuất")
             st.write(f"**Người Dẫn Đạc:** {header_info['nguoi_dan_dac']} | **Người Hiệp Thương:** {header_info['nguoi_hiep_thuong']}")
@@ -232,3 +182,6 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
             with col2:
                 st.download_button("📥 Tải file Word (.docx)", data=create_word_bytes(all_rows, header_info), file_name="KetQua_DatDai.docx", mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
             with col3:
+                st.download_button("📥 Tải file PDF (.pdf)", data=create_pdf_bytes(all_rows, header_info), file_name="KetQua_DatDai.pdf", mime="application/pdf")
+        except Exception as e:
+            st.error(f"❌ Có lỗi xảy ra: {e}")
