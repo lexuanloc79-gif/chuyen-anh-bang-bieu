@@ -222,7 +222,7 @@ if st.button("🚀 BẮT ĐẦU TRÍCH XUẤT DỮ LIỆU", type="primary"):
 
             status_box.success(f"✅ Hoàn tất trích xuất toàn bộ {total}/{total} trang!")
 
-           except Exception as e:
+        except Exception as e:
             status_box.error(f"⚠️ Dừng lại tại trang {processed_count + 1}/{total} do lỗi: {e}")
         if all_rows:
             live_table_box.empty()
