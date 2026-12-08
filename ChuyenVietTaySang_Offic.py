@@ -46,14 +46,17 @@ with st.expander("📸 Hoặc chụp ảnh tài liệu trực tiếp bằng Came
 
 def call_gemini(client, contents, box):
     last_err = None
-    for m in ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-3.5-flash"]:
-        for i in range(5):
+    for m in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]:
+        for i in range(3):
             try:
                 return client.models.generate_content(model=m, contents=contents, config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1))
             except Exception as e:
                 last_err = e
-                if any(k in str(e) for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]):
-                    box.warning(f"⏳ Máy chủ bận ({m}), thử lại sau {5*(i+1)}s ({i+1}/5)...")
+                err_s = str(e)
+                if "PerDay" in err_s or "free_tier_requests" in err_s or "404" in err_s:
+                    break
+                if any(k in err_s for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]):
+                    box.warning(f"⏳ Máy chủ bận ({m}), thử lại sau {5*(i+1)}s ({i+1}/3)...")
                     time.sleep(5 * (i + 1))
                     continue
                 break
