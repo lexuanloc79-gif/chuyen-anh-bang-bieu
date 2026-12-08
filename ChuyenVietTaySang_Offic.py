@@ -23,40 +23,20 @@ with st.sidebar.expander("💡 Hướng dẫn lấy mã Gemini API Key miễn ph
         "2. Nhấn nút **Create API key** (Tạo khóa API).\n"
         "3. Sao chép đoạn mã bắt đầu bằng `AIza...` và dán vào ô phía trên."
     )
+
 check_spell = st.sidebar.checkbox("🔍 Soi lỗi chính tả, SĐT & trùng lặp (tô vàng ở bản tải về)", value=True)
-
-uploaded_files = st.file_uploader(
-    "1. Chọn các file ảnh hoặc PDF (văn bản hành chính, biên bản, bảng kê...):",
-    type=["png", "jpg", "jpeg", "webp", "pdf"],
-    accept_multiple_files=True
-)
-
-if "cam_photos" not in st.session_state:
-    st.session_state["cam_photos"] = []
-
-with st.expander("📸 Hoặc chụp ảnh tài liệu trực tiếp bằng Camera (Điện thoại / Laptop)", expanded=False):
-    cam_img = st.camera_input("Căn thẳng trang giấy, đủ sáng rồi bấm chụp")
-    c_add, c_clr = st.columns([3, 1])
-    if cam_img and c_add.button("➕ Lưu ảnh này vào danh sách xử lý", use_container_width=True):
-        st.session_state["cam_photos"].append(cam_img)
-        st.success(f"Đã lưu! Hiện có {len(st.session_state['cam_photos'])} ảnh chụp từ camera.")
-    if st.session_state["cam_photos"] and c_clr.button("🗑️ Xóa ảnh chụp", use_container_width=True):
-        st.session_state["cam_photos"] = []
-        st.rerun()
+uploaded_files = st.file_uploader("1. Chọn các file ảnh hoặc PDF (văn bản hành chính, biên bản, bảng kê...):", type=["png", "jpg", "jpeg", "webp", "pdf"], accept_multiple_files=True)
 
 def call_gemini(client, contents, box):
     last_err = None
-    for m in ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash"]:
-        for i in range(3):
+    for m in ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-3.5-flash"]:
+        for i in range(5):
             try:
                 return client.models.generate_content(model=m, contents=contents, config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1))
             except Exception as e:
                 last_err = e
-                err_s = str(e)
-                if "PerDay" in err_s or "free_tier_requests" in err_s or "404" in err_s:
-                    break
-                if any(k in err_s for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]):
-                    box.warning(f"⏳ Máy chủ bận ({m}), thử lại sau {5*(i+1)}s ({i+1}/3)...")
+                if any(k in str(e) for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]):
+                    box.warning(f"⏳ Máy chủ bận ({m}), thử lại sau {5*(i+1)}s ({i+1}/5)...")
                     time.sleep(5 * (i + 1))
                     continue
                 break
@@ -171,7 +151,7 @@ def make_excel(docs, notes):
 def make_pdf(docs, notes):
     fp = "DejaVuSans.ttf"
     if not os.path.exists(fp):
-        urllib.request.urlretrieve("".join(["https://githubusercontent.com", "dejavu-fonts/dejavu-fonts/master/ttf/DejaVuSans.ttf"]), fp)
+        urllib.request.urlretrieve("".join(["https://github.com", "dejavu-fonts/raw/master/ttf/DejaVuSans.ttf"]), fp)
     pdf = FPDF("P", "mm", "A4")
     pdf.add_font("DejaVu", "", fp)
     pdf.add_font("DejaVu", "B", fp)
@@ -224,7 +204,7 @@ def audit_docs(client, docs, box):
         box.info(f"🔍 Bước 2/2: Đang soi từng chữ & số liệu của Tài liệu {idx}/{len(docs)}...")
         audit_prompt = (
             "Bạn là biên tập viên chính tả và chuyên gia thẩm định hồ sơ đất đai tiếng Việt cực kỳ khắt khe. "
-            "Hãy rà soát từng từ, từng con số trong JSON tài liệu dưới đây và điền chi tiết TẤT CẢ lỗi phát hiện được vào trường 'ghi_chu_loi' (với đoạn văn/tiêu đề) hoặc phần tử cuối cùng của mỗi hàng (với bảng biểu — đảm bảo độ dài mỗi hàng bằng số cột + 1). "
+            "Hãy rà soát từng từ, từng con số trong JSON tài liệu dưới đây và điền chi tiết TẤT CẢ lỗi phát hiện được vào trường 'ghi_chu_loi' (với đoạn văn/tiêu đề) hoặc phần tử cuối cùng của mỗi hàng (với bảng biểu — nhớ đảm bảo độ dài mỗi hàng bằng số cột + 1). "
             "BẮT BUỘC soi kỹ 5 lỗi sau:\n"
             "1. Lỗi chính tả tiếng Việt: sai dấu hỏi/ngã, sai phụ âm đầu (l/n, s/x, tr/ch, r/d/gi, c/k/q), viết thiếu dấu (ví dụ 'Hoc -> Học', 'đắt -> đất'), lặp từ, sai ngữ pháp hoặc từ ngữ tối nghĩa.\n"
             "2. Trùng lặp dữ liệu: trùng mã định danh / số thửa / STT trong cùng bảng (ghi rõ 'Trùng mã ... phía trên').\n"
@@ -239,21 +219,19 @@ def audit_docs(client, docs, box):
     return audited_docs
 
 if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primary"):
-    all_inputs = list(uploaded_files or []) + st.session_state.get("cam_photos", [])
     if not api_key:
         st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
-    elif not all_inputs:
-        st.warning("⚠️ Vui lòng tải lên ít nhất 1 file hoặc chụp ảnh từ Camera!")
+    elif not uploaded_files:
+        st.warning("⚠️ Vui lòng tải lên ít nhất 1 file ảnh hoặc PDF!")
     else:
         try:
             client = genai.Client(api_key=api_key)
-            raw_docs, total = [], len(all_inputs)
+            raw_docs, total = [], len(uploaded_files)
             pbar, box = st.progress(0), st.empty()
             prompt = 'Hãy đọc NGUYÊN VĂN 100% tài liệu/hình ảnh tiếng Việt này và tái tạo đúng bố cục thực tế của nó: phần nào là tiêu đề/quốc hiệu thì ghi loai="tieu_de", phần nào là đoạn văn bản hành chính/lời văn/chữ ký (cả chữ in lẫn chữ viết tay) thì ghi loai="doan_van", CHỈ phần nào thực sự là khung bảng kẻ cột mới ghi loai="bang". TUYỆT ĐỐI KHÔNG biến đoạn văn thành bảng. Giữ nguyên lỗi chính tả gốc và số 0 đầu SĐT/CCCD. Trả về JSON: {"khoi_noi_dung": [{"loai": "tieu_de", "noi_dung": "...", "ghi_chu_loi": ""}, {"loai": "doan_van", "noi_dung": "...", "ghi_chu_loi": ""}, {"loai": "bang", "cot": ["Cột 1", "Cột 2"], "hang": [["giá trị 1", "giá trị 2", ""]]}]}'
-            for idx, f in enumerate(all_inputs):
-                fname = getattr(f, "name", f"Camera_{idx+1}.jpg")
-                box.info(f"🔄 Bước 1/2: Đang đọc nguyên văn tài liệu {idx+1}/{total}: **{fname}**...")
-                part = types.Part.from_bytes(data=f.getvalue(), mime_type="application/pdf") if fname.lower().endswith(".pdf") else Image.open(f)
+            for idx, f in enumerate(uploaded_files):
+                box.info(f"🔄 Bước 1/2: Đang đọc nguyên văn file {idx+1}/{total}: **{f.name}**...")
+                part = types.Part.from_bytes(data=f.getvalue(), mime_type="application/pdf") if f.name.lower().endswith(".pdf") else Image.open(f)
                 if not isinstance(part, types.Part):
                     part.thumbnail((2000, 2000))
                 res = call_gemini(client, [part, prompt], box)
@@ -261,7 +239,7 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
                 items = raw if isinstance(raw, list) else [raw]
                 for it in items:
                     if isinstance(it, dict) and "khoi_noi_dung" in it:
-                        raw_docs.append({"ten_file": fname, "khoi_noi_dung": it["khoi_noi_dung"]})
+                        raw_docs.append({"ten_file": f.name, "khoi_noi_dung": it["khoi_noi_dung"]})
                 pbar.progress((idx + 1) / total)
                 if idx < total - 1:
                     time.sleep(1.5)
@@ -288,3 +266,15 @@ if st.session_state.get("smart_docs"):
                 for r in b.get("hang", []):
                     vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
                     rn = str(vals[len(cols)]).strip() if len(vals) > len(cols) else ""
+                    if rn:
+                        err_summary.append({"Tài liệu": f"Phần {i}", "Nội dung": " | ".join(str(x) for x in vals[:len(cols)]), "Lỗi phát hiện": rn})
+            elif str(b.get("ghi_chu_loi", "")).strip():
+                err_summary.append({"Tài liệu": f"Phần {i}", "Nội dung": str(b.get("noi_dung", ""))[:90], "Lỗi phát hiện": str(b["ghi_chu_loi"]).strip()})
+
+    if check_spell:
+        if err_summary:
+            st.subheader(f"⚠️ Danh sách {len(err_summary)} lỗi chính tả / số liệu cần lưu ý")
+            st.dataframe(pd.DataFrame(err_summary), use_container_width=True)
+        else:
+            st.info("✅ Không phát hiện lỗi chính tả hay số liệu bất thường nào.")
+
