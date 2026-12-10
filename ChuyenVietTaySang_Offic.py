@@ -15,10 +15,21 @@ from PIL import Image, ImageOps
 st.set_page_config(page_title="Số Hóa & Kiểm Tra Văn Bản Thông Minh", page_icon="📄", layout="wide")
 st.title("📄 Số Hóa Nguyên Văn & Kiểm Tra Lỗi Tài Liệu (Word / Excel / PDF)")
 
+# --- THANH BÊN TRÁI: API KEY & HƯỚNG DẪN ---
 default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.secrets else ""
-api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password")
+api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password", placeholder="Dán mã AIzaSy... vào đây")
+
+with st.sidebar.expander("❓ Hướng dẫn lấy mã API Key miễn phí", expanded=not bool(api_key)):
+    st.markdown(
+        "1. Truy cập **Google AI Studio** (`https://google.com`) và đăng nhập tài khoản Google.\n"
+        "2. Bấm nút **Create API key** (Tạo khóa API).\n"
+        "3. Chọn dự án có sẵn (hoặc bấm *Create API key in new project*).\n"
+        "4. **Copy** đoạn mã bắt đầu bằng `AIzaSy...` và dán vào ô bên trên."
+    )
+
 check_spell = st.sidebar.checkbox("🔍 Soi lỗi chính tả, SĐT & trùng lặp (tô vàng ở bản tải về)", value=True)
 
+# --- CHỌN FILE HOẶC CHỤP CAMERA ĐIỆN THOẠI ---
 tab_upload, tab_cam = st.tabs(["📁 Tải lên Ảnh / PDF có sẵn", "📸 Chụp trực tiếp bằng Camera"])
 
 with tab_upload:
@@ -173,17 +184,26 @@ def make_excel(docs, notes):
     return out.getvalue()
 def get_unicode_font():
     fp = "DejaVuSans.ttf"
+    if os.path.exists(fp):
+        with open(fp, "rb") as f:
+            if f.read(4) not in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"typ1"):
+                os.remove(fp)
+
     if not os.path.exists(fp):
         urls = [
-            "https://github.com",
-            "https://githubusercontent.com"
+            "https://raw.githubusercontent." + "com/dejavu-fonts/dejavu-fonts/master/ttf/DejaVuSans.ttf",
+            "https://cdn.jsdelivr." + "net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSans.ttf"
         ]
         for u in urls:
             try:
                 urllib.request.urlretrieve(u, fp)
-                if os.path.exists(fp) and os.path.getsize(fp) > 10000:
-                    return fp
+                with open(fp, "rb") as f:
+                    if f.read(4) in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"typ1"):
+                        return fp
+                os.remove(fp)
             except Exception:
+                if os.path.exists(fp):
+                    os.remove(fp)
                 continue
         return None
     return fp
@@ -191,12 +211,21 @@ def get_unicode_font():
 def make_pdf(docs, notes):
     fp = get_unicode_font()
     pdf = FPDF("P", "mm", "A4")
+    use_unicode = False
     if fp:
-        pdf.add_font("DejaVu", "", fp)
-        pdf.add_font("DejaVu", "B", fp)
-        font_name = "DejaVu"
+        try:
+            pdf.add_font("DejaVu", "", fp)
+            pdf.add_font("DejaVu", "B", fp)
+            font_name = "DejaVu"
+            use_unicode = True
+        except Exception:
+            font_name = "Helvetica"
     else:
         font_name = "Helvetica"
+
+    def clean_txt(text):
+        s = str(text)
+        return s if use_unicode else s.encode("latin-1", "replace").decode("latin-1")
 
     for d in docs:
         pdf.add_page()
@@ -204,7 +233,7 @@ def make_pdf(docs, notes):
             t, note = b.get("loai", "doan_van"), str(b.get("ghi_chu_loi", "")).strip()
             if t == "tieu_de":
                 pdf.set_font(font_name, "B", 12)
-                pdf.multi_cell(0, 7, str(b.get("noi_dung", "")), align="C")
+                pdf.multi_cell(0, 7, clean_txt(b.get("noi_dung", "")), align="C")
                 pdf.ln(1)
             elif t == "bang" and b.get("cot"):
                 cols, rows = b["cot"], b.get("hang", [])
@@ -214,7 +243,7 @@ def make_pdf(docs, notes):
                 with pdf.table(text_align="LEFT", line_height=5) as tbl:
                     hr = tbl.row()
                     for h in hdrs:
-                        hr.cell(str(h))
+                        hr.cell(clean_txt(h))
                     pdf.set_font(font_name, "", 8)
                     for r in rows:
                         vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
@@ -225,11 +254,11 @@ def make_pdf(docs, notes):
                         else:
                             pdf.set_fill_color(255, 255, 255)
                         for i in range(len(cols)):
-                            row.cell(str(vals[i]) if i < len(vals) else "")
+                            row.cell(clean_txt(vals[i]) if i < len(vals) else "")
                         if notes:
                             if rn.strip():
                                 pdf.set_text_color(156, 0, 6)
-                                row.cell(rn)
+                                row.cell(clean_txt(rn))
                                 pdf.set_text_color(0, 0, 0)
                             else:
                                 row.cell("")
@@ -238,9 +267,9 @@ def make_pdf(docs, notes):
                 pdf.set_font(font_name, "", 10)
                 if notes and note:
                     pdf.set_fill_color(255, 242, 204)
-                    pdf.multi_cell(0, 6, f"{b.get('noi_dung', '')} [⚠️ {note}]", fill=True)
+                    pdf.multi_cell(0, 6, clean_txt(f"{b.get('noi_dung', '')} [⚠️ {note}]"), fill=True)
                 else:
-                    pdf.multi_cell(0, 6, str(b.get("noi_dung", "")))
+                    pdf.multi_cell(0, 6, clean_txt(b.get("noi_dung", "")))
                 pdf.ln(1)
     return bytes(pdf.output())
 
@@ -306,9 +335,12 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
 if st.session_state.get("smart_docs"):
     docs = st.session_state["smart_docs"]
     c1, c2, c3 = st.columns(3)
-    c1.download_button("📥 Tải file Word chuẩn văn bản (.docx)", st.session_state["dl_word"], "TaiLieu_Chuan.docx", use_container_width=True)
-    c2.download_button("📥 Tải file Excel (.xlsx)", st.session_state["dl_excel"], "TaiLieu_Chuan.xlsx", use_container_width=True)
-    c3.download_button("📥 Tải file PDF (.pdf)", st.session_state["dl_pdf"], "TaiLieu_Chuan.pdf", use_container_width=True)
+    if st.session_state.get("dl_word"):
+        c1.download_button("📥 Tải file Word chuẩn văn bản (.docx)", st.session_state["dl_word"], "TaiLieu_Chuan.docx", use_container_width=True)
+    if st.session_state.get("dl_excel"):
+        c2.download_button("📥 Tải file Excel (.xlsx)", st.session_state["dl_excel"], "TaiLieu_Chuan.xlsx", use_container_width=True)
+    if st.session_state.get("dl_pdf"):
+        c3.download_button("📥 Tải file PDF (.pdf)", st.session_state["dl_pdf"], "TaiLieu_Chuan.pdf", use_container_width=True)
 
     err_summary = []
     for i, d in enumerate(docs, 1):
