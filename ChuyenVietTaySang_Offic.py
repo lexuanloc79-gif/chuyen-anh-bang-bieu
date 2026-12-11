@@ -135,33 +135,23 @@ DOC_SCHEMA = {
 
 
 def call_gemini(client, contents, box):
-  last_err = None
-  for m in ["gemini-2.5-flash", "gemini-2.0-flash"]:
-    for i in range(5):
-      try:
-        return client.models.generate_content(
-            model=m,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=DOC_SCHEMA,
-                temperature=0.1,
-            ),
-        )
-      except Exception as e:
-        last_err = e
-        err_str = str(e)
-        if any(
-            k in err_str
-            for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]
-        ):
-          box.warning(
-              f"⏳ Máy chủ bận ({m}), thử lại sau {5*(i+1)}s ({i+1}/5)..."
-          )
-          time.sleep(5 * (i + 1))
-          continue
-        break
-  raise last_err
+    last_err = None
+    for m in ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-3.5-flash"]:
+        for i in range(5):
+            try:
+                return client.models.generate_content(
+                    model=m,
+                    contents=contents,
+                    config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.1)
+                )
+            except Exception as e:
+                last_err = e
+                if any(k in str(e) for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]):
+                    box.warning(f"⏳ Máy chủ bận ({m}), thử lại sau {5*(i+1)}s ({i+1}/5)...")
+                    time.sleep(5 * (i + 1))
+                    continue
+                break
+    raise last_err
 def smart_merge_docs(docs_list):
   if not docs_list:
     return list()
