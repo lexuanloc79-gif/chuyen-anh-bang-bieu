@@ -434,126 +434,166 @@ def audit_docs(client, docs, box, mode):
         audited_docs.append(parsed if (isinstance(parsed, dict) and "khoi_noi_dung" in parsed) else d)
     return audited_docs
 if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primary"):
-    if not api_key:
-        st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
-    elif not all_files:
-        st.warning("⚠️ Vui lòng tải lên file hoặc chụp ít nhất 1 ảnh tài liệu!")
-    else:
-        try:
-            client = genai.Client(api_key=api_key)
-            raw_docs = list()
-            total = len(all_files)
-            pbar = st.progress(0)
-            box = st.empty()
-                        prompt = (
-                "Hãy chép lại NGUYÊN VĂN nội dung trong ảnh thành từng dòng riêng biệt, trình bày sạch sẽ giống hệt trang viết tay.\n"
-                "QUY TẮC BẮT BUỘC:\n"
-                "1. TUYỆT ĐỐI KHÔNG viết lời mở đầu hay giải thích (không viết 'Dưới đây là...').\n"
-                "2. TUYỆT ĐỐI KHÔNG dùng mã LaTeX (cấm dùng $, \\mathbb, \\text, \\begin, \\hspace, \\mid, \\le) và KHÔNG dùng ký hiệu Markdown (**, ---, ~~).\n"
-                "3. Dùng trực tiếp ký tự toán học Unicode chuẩn để hiển thị đẹp trên Word: ∈, ∉, ℕ, ℤ, ℚ, ℝ, ≤, ≥, ≠, √, ², ³, ⋮, →, ∅ (ví dụ viết: B = { x ∈ ℕ | x² < 30 }).\n"
-                "4. Bỏ qua hoàn toàn các chữ/số đã bị gạch xóa.\n"
-                "5. Tách mỗi câu, mỗi ý thành một phần tử riêng trong danh sách 'khoi_noi_dung' (mỗi dòng là một object)."
-            )
-            for idx, f in enumerate(all_files):
-                fname = getattr(f, "name", f"Camera_{idx+1}.jpg")
-                box.info(f"🔄 Bước 1/2: Đang đọc nguyên văn file {idx+1}/{total}: **{fname}**...")
-                if fname.lower().endswith(".pdf"):
-                    part = types.Part.from_bytes(data=f.getvalue(), mime_type="application/pdf")
-                else:
-                    img = ImageOps.exif_transpose(Image.open(f)).convert("RGB")
-                    img.thumbnail((2400, 2400))
-                    buf = io.BytesIO()
-                    img.save(buf, format="JPEG", quality=92)
-                    part = types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg")
+  if not api_key:
+    st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
+  elif not all_files:
+    st.warning("⚠️ Vui lòng tải lên file hoặc chụp ít nhất 1 ảnh tài liệu!")
+  else:
+    try:
+      client = genai.Client(api_key=api_key)
+      raw_docs = list()
+      total = len(all_files)
+      pbar = st.progress(0)
+      box = st.empty()
+      prompt = (
+          "Hãy chép lại NGUYÊN VĂN nội dung trong ảnh thành từng dòng riêng"
+          " biệt, trình bày sạch sẽ giống hệt trang viết tay.\n"
+          "QUY TẮC BẮT BUỘC:\n"
+          "1. TUYỆT ĐỐI KHÔNG viết lời mở đầu hay giải thích (không viết"
+          " 'Dưới đây là...').\n"
+          "2. TUYỆT ĐỐI KHÔNG dùng mã LaTeX (cấm dùng $, \\mathbb, \\text,"
+          " \\begin, \\hspace, \\mid, \\le) và KHÔNG dùng ký hiệu Markdown"
+          " (**, ---, ~~).\n"
+          "3. Dùng trực tiếp ký tự toán học Unicode chuẩn để hiển thị đẹp trên"
+          " Word: ∈, ∉, ℕ, ℤ, ℚ, ℝ, ≤, ≥, ≠, √, ², ³, ⋮, →, ∅ (ví dụ viết: B"
+          " = { x ∈ ℕ | x² < 30 }).\n"
+          "4. Bỏ qua hoàn toàn các chữ/số đã bị gạch xóa.\n"
+          "5. Tách mỗi câu, mỗi ý thành một phần tử riêng trong danh sách"
+          " 'khoi_noi_dung' (mỗi dòng là một object)."
+      )
+      for idx, f in enumerate(all_files):
+        fname = getattr(f, "name", f"Camera_{idx+1}.jpg")
+        box.info(
+            f"🔄 Bước 1/2: Đang đọc nguyên văn file {idx+1}/{total}:"
+            f" **{fname}**..."
+        )
+        if fname.lower().endswith(".pdf"):
+          part = types.Part.from_bytes(
+              data=f.getvalue(), mime_type="application/pdf"
+          )
+        else:
+          img = ImageOps.exif_transpose(Image.open(f)).convert("RGB")
+          img.thumbnail((2400, 2400))
+          buf = io.BytesIO()
+          img.save(buf, format="JPEG", quality=92)
+          part = types.Part.from_bytes(
+              data=buf.getvalue(), mime_type="image/jpeg"
+          )
 
-                res = call_gemini(client, [part, prompt], box)
-                raw = json.loads(res.text) if res.text else dict()
-                blocks = raw.get("khoi_noi_dung", list()) if isinstance(raw, dict) else list()
+        res = call_gemini(client, [part, prompt], box)
+        raw = json.loads(res.text) if res.text else dict()
+        blocks = (
+            raw.get("khoi_noi_dung", list())
+            if isinstance(raw, dict)
+            else list()
+        )
 
-                if not blocks:
-                    res_txt = client.models.generate_content(
-                        model="gemini-3.8-flash",
-                        contents=[part, prompt],
-                    )
-                    if res_txt.text and res_txt.text.strip():
-                        lines = [ln.strip() for ln in res_txt.text.strip().splitlines() if ln.strip()]
-                        blocks = [{"loai": "doan_van", "noi_dung": ln, "ghi_chu_loi": ""} for ln in lines]
+        if not blocks:
+          res_txt = client.models.generate_content(
+              model="gemini-3.8-flash",
+              contents=[part, prompt],
+          )
+          if res_txt.text and res_txt.text.strip():
+            lines = [
+                ln.strip()
+                for ln in res_txt.text.strip().splitlines()
+                if ln.strip()
+            ]
+            blocks = [
+                {"loai": "doan_van", "noi_dung": ln, "ghi_chu_loi": ""}
+                for ln in lines
+            ]
 
-                if blocks:
-                    raw_docs.append({"ten_file": fname, "khoi_noi_dung": blocks})
-                    res_txt = client.models.generate_content(
-                        model="gemini-3.8-flash",
-                        contents=[part, "Hãy chép lại nguyên văn toàn bộ chữ viết tay và công thức toán có trong ảnh này:"],
-                    )
-                    if res_txt.text and res_txt.text.strip():
-                        blocks = [{"loai": "doan_van", "noi_dung": res_txt.text.strip(), "ghi_chu_loi": ""}]
+        if blocks:
+          raw_docs.append({"ten_file": fname, "khoi_noi_dung": blocks})
+        pbar.progress((idx + 1) / total)
+        if idx < total - 1:
+          time.sleep(1.5)
 
-                if blocks:
-                    raw_docs.append({"ten_file": fname, "khoi_noi_dung": blocks})
-                pbar.progress((idx + 1) / total)
-                if idx < total - 1:
-                    time.sleep(1.5)
+      final_docs = smart_merge_docs(raw_docs)
 
-            final_docs = smart_merge_docs(raw_docs)
-
-            if not final_docs:
-                st.session_state["smart_docs"] = list()
-                box.warning("⚠️ Không tìm thấy nội dung chữ viết nào trong các file bạn đã tải lên!")
-            else:
-                if check_spell:
-                    final_docs = audit_docs(client, final_docs, box, doc_mode)
-                st.session_state["smart_docs"] = final_docs
-                st.session_state["dl_word"] = make_word(final_docs, check_spell)
-                st.session_state["dl_excel"] = make_excel(final_docs, check_spell)
-                st.session_state["dl_pdf"] = make_pdf(final_docs, check_spell)
-                box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra nội dung!")
-        except Exception as e:
-            st.error(f"❌ Có lỗi xảy ra: {e}")
+      if not final_docs:
+        st.session_state["smart_docs"] = list()
+        box.warning(
+            "⚠️ Không tìm thấy nội dung chữ viết nào trong các file bạn đã tải"
+            " lên!"
+        )
+      else:
+        if check_spell:
+          final_docs = audit_docs(client, final_docs, box, doc_mode)
+        st.session_state["smart_docs"] = final_docs
+        st.session_state["dl_word"] = make_word(final_docs, check_spell)
+        st.session_state["dl_excel"] = make_excel(final_docs, check_spell)
+        st.session_state["dl_pdf"] = make_pdf(final_docs, check_spell)
+        box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra nội dung!")
+    except Exception as e:
+      st.error(f"❌ Có lỗi xảy ra: {e}")
 
 if st.session_state.get("smart_docs"):
-    docs = st.session_state["smart_docs"]
-    c1, c2, c3 = st.columns(3)
-    if st.session_state.get("dl_word"):
-        c1.download_button("📥 Tải file Word (.docx)", st.session_state["dl_word"], "TaiLieu_Chuan.docx", use_container_width=True)
-    if st.session_state.get("dl_excel"):
-        c2.download_button("📥 Tải file Excel (.xlsx)", st.session_state["dl_excel"], "TaiLieu_Chuan.xlsx", use_container_width=True)
-    if st.session_state.get("dl_pdf"):
-        c3.download_button("📥 Tải file PDF (.pdf)", st.session_state["dl_pdf"], "TaiLieu_Chuan.pdf", use_container_width=True)
+  docs = st.session_state["smart_docs"]
+  c1, c2, c3 = st.columns(3)
+  if st.session_state.get("dl_word"):
+    c1.download_button(
+        "📥 Tải file Word (.docx)",
+        st.session_state["dl_word"],
+        "TaiLieu_Chuan.docx",
+        use_container_width=True,
+    )
+  if st.session_state.get("dl_excel"):
+    c2.download_button(
+        "📥 Tải file Excel (.xlsx)",
+        st.session_state["dl_excel"],
+        "TaiLieu_Chuan.xlsx",
+        use_container_width=True,
+    )
+  if st.session_state.get("dl_pdf"):
+    c3.download_button(
+        "📥 Tải file PDF (.pdf)",
+        st.session_state["dl_pdf"],
+        "TaiLieu_Chuan.pdf",
+        use_container_width=True,
+    )
 
-    with st.expander("👁️ Xem nhanh nội dung vừa số hóa", expanded=True):
-        for i, d in enumerate(docs, 1):
-            st.markdown(f"**--- Tài liệu {i} ---**")
-            for b in d.get("khoi_noi_dung", list()):
-                if b.get("loai") == "bang" and b.get("cot"):
-                    rows_clean = [r[: len(b["cot"])] for r in b.get("hang", list())]
-                    st.dataframe(pd.DataFrame(rows_clean, columns=b["cot"]), use_container_width=True)
-                else:
-                    st.write(b.get("noi_dung", ""))
-
-    err_summary = list()
+  with st.expander("👁️ Xem nhanh nội dung vừa số hóa", expanded=True):
     for i, d in enumerate(docs, 1):
-        for b in d.get("khoi_noi_dung", list()):
-            if b.get("loai") == "bang" and b.get("cot"):
-                cols = b["cot"]
-                for r in b.get("hang", list()):
-                    vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
-                    rn = str(vals[len(cols)]).strip() if len(vals) > len(cols) else ""
-                    if rn:
-                        err_summary.append({
-                            "Tài liệu": f"Phần {i}",
-                            "Nội dung": " | ".join(str(x) for x in vals[: len(cols)]),
-                            "Nhận xét / Lỗi phát hiện": rn,
-                        })
-            elif str(b.get("ghi_chu_loi", "")).strip():
-                err_summary.append({
-                    "Tài liệu": f"Phần {i}",
-                    "Nội dung": str(b.get("noi_dung", ""))[:100],
-                    "Nhận xét / Lỗi phát hiện": str(b["ghi_chu_loi"]).strip(),
-                })
-
-    if check_spell:
-        if err_summary:
-            st.subheader(f"⚠️ Danh sách {len(err_summary)} lỗi / nhận xét cần lưu ý")
-            st.dataframe(pd.DataFrame(err_summary), use_container_width=True)
+      st.markdown(f"**--- Tài liệu {i} ---**")
+      for b in d.get("khoi_noi_dung", list()):
+        if b.get("loai") == "bang" and b.get("cot"):
+          rows_clean = [r[: len(b["cot"])] for r in b.get("hang", list())]
+          st.dataframe(
+              pd.DataFrame(rows_clean, columns=b["cot"]),
+              use_container_width=True,
+          )
         else:
-            st.info("✅ Không phát hiện lỗi sai nào.")
+          st.write(b.get("noi_dung", ""))
+
+  err_summary = list()
+  for i, d in enumerate(docs, 1):
+    for b in d.get("khoi_noi_dung", list()):
+      if b.get("loai") == "bang" and b.get("cot"):
+        cols = b["cot"]
+        for r in b.get("hang", list()):
+          vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+          rn = str(vals[len(cols)]).strip() if len(vals) > len(cols) else ""
+          if rn:
+            err_summary.append({
+                "Tài liệu": f"Phần {i}",
+                "Nội dung": " | ".join(str(x) for x in vals[: len(cols)]),
+                "Nhận xét / Lỗi phát hiện": rn,
+            })
+      elif str(b.get("ghi_chu_loi", "")).strip():
+        err_summary.append({
+            "Tài liệu": f"Phần {i}",
+            "Nội dung": str(b.get("noi_dung", ""))[:100],
+            "Nhận xét / Lỗi phát hiện": str(b["ghi_chu_loi"]).strip(),
+        })
+
+  if check_spell:
+    if err_summary:
+      st.subheader(
+          f"⚠️ Danh sách {len(err_summary)} lỗi / nhận xét cần lưu ý"
+      )
+      st.dataframe(pd.DataFrame(err_summary), use_container_width=True)
+    else:
+      st.info("✅ Không phát hiện lỗi sai nào.")
+
