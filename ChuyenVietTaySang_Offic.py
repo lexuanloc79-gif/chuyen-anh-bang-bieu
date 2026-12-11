@@ -1,4 +1,8 @@
-import io, json, os, time, urllib.request
+import io
+import json
+import os
+import time
+import urllib.request
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import parse_xml
@@ -19,7 +23,6 @@ st.set_page_config(
 )
 st.title("📄 Số Hóa Nguyên Văn & Kiểm Tra Lỗi Tài Liệu (Word / Excel / PDF)")
 
-# --- THANH BÊN TRÁI: API KEY & CHẾ ĐỘ XỬ LÝ ---
 default_key = (
     st.secrets.get("GEMINI_API_KEY", "")
     if "GEMINI_API_KEY" in st.secrets
@@ -56,7 +59,6 @@ check_spell = st.sidebar.checkbox(
     "🔍 Bật kiểm tra lỗi / Chấm bài (tô vàng ở bản tải về)", value=True
 )
 
-# --- CHỌN FILE HOẶC CHỤP CAMERA ĐIỆN THOẠI ---
 tab_upload, tab_cam = st.tabs(
     ["📁 Tải lên Ảnh / PDF có sẵn", "📸 Chụp trực tiếp bằng Camera"]
 )
@@ -98,7 +100,6 @@ with tab_cam:
 
 all_files = list(uploaded_files or []) + st.session_state.get("cam_photos", [])
 
-# Cấu trúc Schema ép buộc Gemini trả về đúng định dạng 100%
 DOC_SCHEMA = {
     "type": "OBJECT",
     "properties": {
@@ -197,25 +198,23 @@ def smart_merge_docs(docs_list):
 
 def make_word(docs, notes):
   doc = Document()
-  doc.styles["Normal"].font.name, doc.styles["Normal"].font.size = (
-      "Times New Roman",
-      Pt(12),
-  )
+  doc.styles["Normal"].font.name = "Times New Roman"
+  doc.styles["Normal"].font.size = Pt(12)
   for idx, d in enumerate(docs):
     if idx > 0:
       doc.add_page_break()
     for b in d.get("khoi_noi_dung", []):
-      t, note = (
-          b.get("loai", "doan_van"),
-          str(b.get("ghi_chu_loi", "")).strip(),
-      )
+      t = b.get("loai", "doan_van")
+      note = str(b.get("ghi_chu_loi", "")).strip()
       if t == "tieu_de":
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         r = p.add_run(str(b.get("noi_dung", "")))
-        r.bold, r.font.size = True, Pt(13)
+        r.bold = True
+        r.font.size = Pt(13)
       elif t == "bang" and b.get("cot"):
-        cols, rows = b["cot"], b.get("hang", [])
+        cols = b["cot"]
+        rows = b.get("hang", [])
         hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else [])
         tbl = doc.add_table(rows=1, cols=len(hdrs))
         tbl.style = "Table Grid"
@@ -235,7 +234,8 @@ def make_word(docs, notes):
                     parse_xml('<w:shd ' + nsdecls("w") + ' w:fill="FFF2CC"/>')
                 )
               for run in cells[-1].paragraphs[0].runs:
-                run.font.color.rgb, run.bold = RGBColor(156, 0, 6), True
+                run.font.color.rgb = RGBColor(156, 0, 6)
+                run.bold = True
         doc.add_paragraph()
       else:
         p = doc.add_paragraph(str(b.get("noi_dung", "")))
@@ -243,12 +243,11 @@ def make_word(docs, notes):
           for run in p.runs:
             run.font.highlight_color = 7
           rn = p.add_run(f"  [⚠️ Nhận xét: {note}]")
-          rn.font.color.rgb, rn.italic = RGBColor(156, 0, 6), True
+          rn.font.color.rgb = RGBColor(156, 0, 6)
+          rn.italic = True
   out = io.BytesIO()
   doc.save(out)
   return out.getvalue()
-
-
 def make_excel(docs, notes):
   out = io.BytesIO()
   with pd.ExcelWriter(out, engine="openpyxl") as w:
@@ -256,24 +255,24 @@ def make_excel(docs, notes):
       ws = w.book.create_sheet("Thong_Bao")
       ws.cell(1, 1, "Không trích xuất được nội dung văn bản nào từ tài liệu.")
     else:
-      yf, hf = PatternFill(
-          "solid", start_color="FFF2CC", end_color="FFF2CC"
-      ), PatternFill("solid", start_color="D9E1F2", end_color="D9E1F2")
-      rf, bf = Font(color="9C0006", bold=True), Font(bold=True)
+      yf = PatternFill("solid", start_color="FFF2CC", end_color="FFF2CC")
+      hf = PatternFill("solid", start_color="D9E1F2", end_color="D9E1F2")
+      rf = Font(color="9C0006", bold=True)
+      bf = Font(bold=True)
       for idx, d in enumerate(docs, 1):
         ws = w.book.create_sheet(f"TaiLieu_{idx}")
         row_i = 1
         for b in d.get("khoi_noi_dung", []):
-          t, note = (
-              b.get("loai", "doan_van"),
-              str(b.get("ghi_chu_loi", "")).strip(),
-          )
+          t = b.get("loai", "doan_van")
+          note = str(b.get("ghi_chu_loi", "")).strip()
           if t == "bang" and b.get("cot"):
-            cols, rows = b["cot"], b.get("hang", [])
+            cols = b["cot"]
+            rows = b.get("hang", [])
             hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else [])
             for ci, h in enumerate(hdrs, 1):
               c = ws.cell(row_i, ci, str(h))
-              c.font, c.fill = bf, hf
+              c.font = bf
+              c.fill = hf
             row_i += 1
             for r in rows:
               vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
@@ -287,7 +286,8 @@ def make_excel(docs, notes):
               if notes:
                 nc = ws.cell(row_i, len(cols) + 1, rn)
                 if rn.strip():
-                  nc.fill, nc.font = yf, rf
+                  nc.fill = yf
+                  nc.font = rf
               row_i += 1
             row_i += 1
           else:
@@ -297,13 +297,19 @@ def make_excel(docs, notes):
             if notes and note:
               c.fill = yf
               nc = ws.cell(row_i, 2, f"⚠️ {note}")
-              nc.font, nc.fill = rf, yf
+              nc.font = rf
+              nc.fill = yf
             row_i += 1
         for col in ws.columns:
+          max_len = max((len(str(c.value or "")) for c in col), default=12)
           ws.column_dimensions[col[0].column_letter].width = min(
-              max(max((len(str(c.value or "")) for c in col), default=12) + 4, 15),
-              55,
+              max(max_len + 4, 15), 55
           )
+    if "Sheet" in w.book.sheetnames and len(w.book.sheetnames) > 1:
+      del w.book["Sheet"]
+  return out.getvalue()
+
+
 def get_unicode_font():
   fp = "DejaVuSans.ttf"
   if os.path.exists(fp):
@@ -369,16 +375,15 @@ def make_pdf(docs, notes):
   for d in docs:
     pdf.add_page()
     for b in d.get("khoi_noi_dung", []):
-      t, note = (
-          b.get("loai", "doan_van"),
-          str(b.get("ghi_chu_loi", "")).strip(),
-      )
+      t = b.get("loai", "doan_van")
+      note = str(b.get("ghi_chu_loi", "")).strip()
       if t == "tieu_de":
         pdf.set_font(font_name, "B", 12)
         pdf.multi_cell(0, 7, clean_txt(b.get("noi_dung", "")), align="C")
         pdf.ln(1)
       elif t == "bang" and b.get("cot"):
-        cols, rows = b["cot"], b.get("hang", [])
+        cols = b["cot"]
+        rows = b.get("hang", [])
         hdrs = cols + (["Kiểm tra"] if notes else [])
         pdf.set_font(font_name, "B", 8)
         pdf.set_fill_color(230, 230, 230)
@@ -472,8 +477,10 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
   else:
     try:
       client = genai.Client(api_key=api_key)
-      raw_docs, total = [], len(all_files)
-      pbar, box = st.progress(0), st.empty()
+      raw_docs = []
+      total = len(all_files)
+      pbar = st.progress(0)
+      box = st.empty()
       prompt = (
           "Bạn là hệ thống OCR siêu chính xác. Hãy đọc NGUYÊN VĂN 100% mọi chữ"
           " viết xuất hiện trong hình ảnh/tài liệu tiếng Việt này (bao gồm văn"
@@ -498,68 +505,3 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
               data=f.getvalue(), mime_type="application/pdf"
           )
         else:
-          part = ImageOps.exif_transpose(Image.open(f))
-          part.thumbnail((2400, 2400))
-        res = call_gemini(client, [part, prompt], box)
-        raw = json.loads(res.text)
-        blocks = raw.get("khoi_noi_dung", []) if isinstance(raw, dict) else []
-        if blocks:
-          raw_docs.append({"ten_file": fname, "khoi_noi_dung": blocks})
-        pbar.progress((idx + 1) / total)
-        if idx < total - 1:
-          time.sleep(1.5)
-
-      final_docs = smart_merge_docs(raw_docs)
-
-      if not final_docs:
-        st.session_state["smart_docs"] = []
-        box.warning(
-            "⚠️ Không tìm thấy nội dung chữ viết nào trong các file bạn đã tải"
-            " lên!"
-        )
-      else:
-        if check_spell:
-          final_docs = audit_docs(client, final_docs, box, doc_mode)
-        st.session_state["smart_docs"] = final_docs
-        st.session_state["dl_word"] = make_word(final_docs, check_spell)
-        st.session_state["dl_excel"] = make_excel(final_docs, check_spell)
-        st.session_state["dl_pdf"] = make_pdf(final_docs, check_spell)
-        box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra nội dung!")
-    except Exception as e:
-      st.error(f"❌ Có lỗi xảy ra: {e}")
-
-if st.session_state.get("smart_docs"):
-  docs = st.session_state["smart_docs"]
-  c1, c2, c3 = st.columns(3)
-  if st.session_state.get("dl_word"):
-    c1.download_button(
-        "📥 Tải file Word (.docx)",
-        st.session_state["dl_word"],
-        "TaiLieu_Chuan.docx",
-        use_container_width=True,
-    )
-  if st.session_state.get("dl_excel"):
-    c2.download_button(
-        "📥 Tải file Excel (.xlsx)",
-        st.session_state["dl_excel"],
-        "TaiLieu_Chuan.xlsx",
-        use_container_width=True,
-    )
-  if st.session_state.get("dl_pdf"):
-    c3.download_button(
-        "📥 Tải file PDF (.pdf)",
-        st.session_state["dl_pdf"],
-        "TaiLieu_Chuan.pdf",
-        use_container_width=True,
-    )
-
-  with st.expander("👁️ Xem nhanh nội dung vừa số hóa", expanded=True):
-    for i, d in enumerate(docs, 1):
-      st.markdown(f"**--- Tài liệu {i} ---**")
-      for b in d.get("khoi_noi_dung", []):
-        if b.get("loai") == "bang" and b.get("cot"):
-          st.dataframe(
-              pd.DataFrame(
-                  [r[: len(b["cot"])] for r in b.get("hang", [])],
-                  columns=b["cot"],
-              ),
