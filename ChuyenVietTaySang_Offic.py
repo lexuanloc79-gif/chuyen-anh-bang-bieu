@@ -136,7 +136,7 @@ DOC_SCHEMA = {
 
 def call_gemini(client, contents, box):
   last_err = None
-  for m in ["gemini-2.5-flash", "gemini-3-flash-preview"]:
+  for m in ["gemini-2.5-flash", "gemini-2.0-flash"]:
     for i in range(5):
       try:
         return client.models.generate_content(
@@ -150,8 +150,9 @@ def call_gemini(client, contents, box):
         )
       except Exception as e:
         last_err = e
+        err_str = str(e)
         if any(
-            k in str(e)
+            k in err_str
             for k in ["503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"]
         ):
           box.warning(
