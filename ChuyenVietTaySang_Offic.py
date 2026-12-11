@@ -488,7 +488,7 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
           "Chuyển ký hiệu toán học sang text chuẩn (x^2, ∈, ≤, ≥, √, ∅). Bỏ qua"
           " chữ gạch xóa. Giữ nguyên bài làm hoặc lỗi chính tả gốc."
       )
-      for idx, f in enumerate(all_files):
+           for idx, f in enumerate(all_files):
         fname = getattr(f, "name", f"Camera_{idx+1}.jpg")
         box.info(
             f"🔄 Bước 1/2: Đang đọc nguyên văn file {idx+1}/{total}:"
@@ -499,16 +499,47 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
               data=f.getvalue(), mime_type="application/pdf"
           )
         else:
-          part = ImageOps.exif_transpose(Image.open(f))
-          part.thumbnail((2400, 2400))
+          img = ImageOps.exif_transpose(Image.open(f)).convert("RGB")
+          img.thumbnail((2400, 2400))
+          buf = io.BytesIO()
+          img.save(buf, format="JPEG", quality=92)
+          part = types.Part.from_bytes(
+              data=buf.getvalue(), mime_type="image/jpeg"
+          )
+
         res = call_gemini(client, [part, prompt], box)
-        raw = json.loads(res.text)
-        blocks = raw.get("khoi_noi_dung", list()) if isinstance(raw, dict) else list()
+        raw = json.loads(res.text) if res.text else dict()
+        blocks = (
+            raw.get("khoi_noi_dung", list())
+            if isinstance(raw, dict)
+            else list()
+        )
+
+        # Dự phòng: Nếu JSON schema trả về rỗng, đọc trực tiếp dạng văn bản thuần
+        if not blocks:
+          res_txt = client.models.generate_content(
+              model="gemini-3.8-flash",
+              contents=[
+                  part,
+                  (
+                      "Hãy chép lại nguyên văn toàn bộ chữ viết tay và công"
+                      " thức toán có trong ảnh này:"
+                  ),
+              ],
+          )
+          if res_txt.text and res_txt.text.strip():
+            blocks = [{
+                "loai": "doan_van",
+                "noi_dung": res_txt.text.strip(),
+                "ghi_chu_loi": "",
+            }]
+
         if blocks:
           raw_docs.append({"ten_file": fname, "khoi_noi_dung": blocks})
         pbar.progress((idx + 1) / total)
         if idx < total - 1:
           time.sleep(1.5)
+
 
       final_docs = smart_merge_docs(raw_docs)
 
