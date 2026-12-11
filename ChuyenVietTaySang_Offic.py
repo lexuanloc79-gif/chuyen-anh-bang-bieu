@@ -41,9 +41,10 @@ with st.sidebar.expander(
   studio_url = "https://aistudio.google.com/api-keys?utm_source=google&utm_medium=cpc&utm_campaign=Cloud-SS-DR-AIS-FY26-global-gsem-1713578&utm_content=text-ad&utm_term=KW_ai%20studio&gad_source=1&gad_campaignid=23417416052&gbraid=0AAAAACn9t67bgPA_WuyNwyqHq0Ub4bvW4&gclid=EAIaIQobChMI7Krt4s_LmAMV88VMAh2WsQPBEAAYASAAEgLCs_D_BwE"
   st.markdown(
       f"1. Truy cập **[Google AI Studio]({studio_url})** và đăng nhập tài khoản"
-      " Google.\n2. Bấm nút **Create API key** (Tạo khóa API).\n3. Chọn dự án"
-      " có sẵn (hoặc bấm *Create API key in new project*).\n4. **Copy** đoạn mã"
-      " bắt đầu bằng `AIzaSy...` và dán vào ô bên trên."
+      " Google.\n"
+      "2. Bấm nút **Create API key** (Tạo khóa API).\n"
+      "3. Chọn dự án có sẵn (hoặc bấm *Create API key in new project*).\n"
+      "4. **Copy** đoạn mã bắt đầu bằng `AIzaSy...` và dán vào ô bên trên."
   )
 
 doc_mode = st.sidebar.radio(
@@ -73,7 +74,7 @@ with tab_upload:
 
 with tab_cam:
   if "cam_photos" not in st.session_state:
-    st.session_state["cam_photos"] = []
+    st.session_state["cam_photos"] = list()
 
   cam_img = st.camera_input(
       "Chụp ảnh tài liệu (hỗ trợ chụp nhiều trang liên tiếp)"
@@ -91,14 +92,16 @@ with tab_cam:
     if col_cam2.button(
         "🗑️ Xóa tất cả ảnh đã chụp", use_container_width=True
     ):
-      st.session_state["cam_photos"] = []
+      st.session_state["cam_photos"] = list()
       st.rerun()
     st.caption(
         f"📋 Đang có **{len(st.session_state['cam_photos'])}** ảnh chụp chờ số"
         " hóa."
     )
 
-all_files = list(uploaded_files or []) + st.session_state.get("cam_photos", [])
+all_files = list(uploaded_files or list()) + st.session_state.get(
+    "cam_photos", list()
+)
 
 DOC_SCHEMA = {
     "type": "OBJECT",
@@ -158,14 +161,12 @@ def call_gemini(client, contents, box):
           continue
         break
   raise last_err
-
-
 def smart_merge_docs(docs_list):
   if not docs_list:
-    return []
-  merged = []
+    return list()
+  merged = list()
   for doc in docs_list:
-    blocks = doc.get("khoi_noi_dung", [])
+    blocks = doc.get("khoi_noi_dung", list())
     if not blocks:
       continue
     cur_tbl = next(
@@ -190,7 +191,7 @@ def smart_merge_docs(docs_list):
         and [str(c).strip().lower() for c in cur_tbl["cot"]]
         == [str(c).strip().lower() for c in prev_tbl["cot"]]
     ):
-      prev_tbl["hang"].extend(cur_tbl.get("hang", []))
+      prev_tbl["hang"].extend(cur_tbl.get("hang", list()))
     else:
       merged.append(doc)
   return merged
@@ -203,7 +204,7 @@ def make_word(docs, notes):
   for idx, d in enumerate(docs):
     if idx > 0:
       doc.add_page_break()
-    for b in d.get("khoi_noi_dung", []):
+    for b in d.get("khoi_noi_dung", list()):
       t = b.get("loai", "doan_van")
       note = str(b.get("ghi_chu_loi", "")).strip()
       if t == "tieu_de":
@@ -214,8 +215,8 @@ def make_word(docs, notes):
         r.font.size = Pt(13)
       elif t == "bang" and b.get("cot"):
         cols = b["cot"]
-        rows = b.get("hang", [])
-        hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else [])
+        rows = b.get("hang", list())
+        hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else list())
         tbl = doc.add_table(rows=1, cols=len(hdrs))
         tbl.style = "Table Grid"
         for i, h in enumerate(hdrs):
@@ -248,6 +249,8 @@ def make_word(docs, notes):
   out = io.BytesIO()
   doc.save(out)
   return out.getvalue()
+
+
 def make_excel(docs, notes):
   out = io.BytesIO()
   with pd.ExcelWriter(out, engine="openpyxl") as w:
@@ -262,13 +265,13 @@ def make_excel(docs, notes):
       for idx, d in enumerate(docs, 1):
         ws = w.book.create_sheet(f"TaiLieu_{idx}")
         row_i = 1
-        for b in d.get("khoi_noi_dung", []):
+        for b in d.get("khoi_noi_dung", list()):
           t = b.get("loai", "doan_van")
           note = str(b.get("ghi_chu_loi", "")).strip()
           if t == "bang" and b.get("cot"):
             cols = b["cot"]
-            rows = b.get("hang", [])
-            hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else [])
+            rows = b.get("hang", list())
+            hdrs = cols + (["Kiểm tra / Ghi chú"] if notes else list())
             for ci, h in enumerate(hdrs, 1):
               c = ws.cell(row_i, ci, str(h))
               c.font = bf
@@ -308,8 +311,6 @@ def make_excel(docs, notes):
     if "Sheet" in w.book.sheetnames and len(w.book.sheetnames) > 1:
       del w.book["Sheet"]
   return out.getvalue()
-
-
 def get_unicode_font():
   fp = "DejaVuSans.ttf"
   if os.path.exists(fp):
@@ -374,7 +375,7 @@ def make_pdf(docs, notes):
 
   for d in docs:
     pdf.add_page()
-    for b in d.get("khoi_noi_dung", []):
+    for b in d.get("khoi_noi_dung", list()):
       t = b.get("loai", "doan_van")
       note = str(b.get("ghi_chu_loi", "")).strip()
       if t == "tieu_de":
@@ -383,8 +384,8 @@ def make_pdf(docs, notes):
         pdf.ln(1)
       elif t == "bang" and b.get("cot"):
         cols = b["cot"]
-        rows = b.get("hang", [])
-        hdrs = cols + (["Kiểm tra"] if notes else [])
+        rows = b.get("hang", list())
+        hdrs = cols + (["Kiểm tra"] if notes else list())
         pdf.set_font(font_name, "B", 8)
         pdf.set_fill_color(230, 230, 230)
         with pdf.table(text_align="LEFT", line_height=5) as tbl:
@@ -424,7 +425,7 @@ def make_pdf(docs, notes):
 
 
 def audit_docs(client, docs, box, mode):
-  audited_docs = []
+  audited_docs = list()
   for idx, d in enumerate(docs, 1):
     box.info(
         f"🔍 Bước 2/2: Đang kiểm tra nội dung của Tài liệu {idx}/{len(docs)}..."
@@ -447,18 +448,18 @@ def audit_docs(client, docs, box, mode):
           " JSON tài liệu dưới đây và điền chi tiết TẤT CẢ lỗi phát hiện được"
           " vào trường 'ghi_chu_loi' (với đoạn văn/tiêu đề) hoặc phần tử cuối"
           " cùng của mỗi hàng (với bảng biểu — nhớ đảm bảo độ dài mỗi hàng"
-          " bằng số cột + 1). BẮT BUỘC soi kỹ 5 lỗi sau:\n1. Lỗi chính tả tiếng"
-          " Việt: sai dấu hỏi/ngã, sai phụ âm đầu (l/n, s/x, tr/ch, r/d/gi,"
-          " c/k/q), viết thiếu dấu (ví dụ 'Hoc -> Học', 'đắt -> đất'), lặp từ,"
-          " sai ngữ pháp hoặc từ ngữ tối nghĩa.\n2. Trùng lặp dữ liệu: trùng mã"
-          " định danh / số thửa / STT trong cùng bảng (ghi rõ 'Trùng mã ..."
-          " phía trên').\n3. Số điện thoại: SĐT di động VN phải đủ 10 số và"
-          " đúng đầu số phổ biến 03, 05, 07, 08, 09 (báo rõ nếu thừa/thiếu số,"
-          " sai đầu số như 099, hoặc thiếu SĐT).\n4. CCCD & Ký hiệu đất: CCCD"
-          " phải đủ 12 số (bắt đầu bằng 0), mã loại đất đúng quy định (ONT, ODT,"
-          " CLN, LUC, BHK, HNK, NTS, RSX...).\n5. GIỮ NGUYÊN 100% nội dung gốc"
-          " trong 'noi_dung' và các cột dữ liệu, chỉ ghi lỗi vào trường ghi chú"
-          ' (để trống "" nếu hoàn toàn đúng).\nDữ liệu cần kiểm tra:\n'
+          " bằng số cột + 1). BẮT BUỘC soi kỹ 5 lỗi sau:\n"
+          "1. Lỗi chính tả tiếng Việt: sai dấu hỏi/ngã, sai phụ âm đầu (l/n,"
+          " s/x, tr/ch, r/d/gi, c/k/q), viết thiếu dấu, lặp từ, sai ngữ pháp.\n"
+          "2. Trùng lặp dữ liệu: trùng mã định danh / số thửa / STT trong cùng"
+          " bảng.\n"
+          "3. Số điện thoại: SĐT di động VN phải đủ 10 số và đúng đầu số phổ"
+          " biến 03, 05, 07, 08, 09.\n"
+          "4. CCCD & Ký hiệu đất: CCCD đủ 12 số (bắt đầu bằng 0), mã loại đất"
+          " đúng quy định (ONT, ODT, CLN, LUC, BHK, HNK, NTS, RSX...).\n"
+          "5. GIỮ NGUYÊN 100% nội dung gốc trong 'noi_dung' và các cột dữ"
+          ' liệu, chỉ ghi lỗi vào trường ghi chú (để trống "" nếu đúng).\n'
+          "Dữ liệu cần kiểm tra:\n"
           + json.dumps(d, ensure_ascii=False)
       )
     res = call_gemini(client, [audit_prompt], box)
@@ -477,7 +478,7 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
   else:
     try:
       client = genai.Client(api_key=api_key)
-      raw_docs = []
+      raw_docs = list()
       total = len(all_files)
       pbar = st.progress(0)
       box = st.empty()
@@ -487,12 +488,14 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
           " bản đánh máy, chữ viết tay bằng bút mực/bút chì mờ trên giấy kẻ"
           " ngang, công thức toán học và ký hiệu tập hợp). BẮT BUỘC trích xuất"
           " toàn bộ nội dung có trong ảnh, tuyệt đối không trả về mảng rỗng"
-          " khi ảnh có chữ viết.\nQuy tắc phân loại từng khối trong"
-          " 'khoi_noi_dung':\n- Tiêu đề/đề mục/quốc hiệu: loai='tieu_de'\n-"
-          " Đoạn văn bản, đề bài, lời giải, công thức viết tay: loai='doan_van'\n-"
-          " Khung bảng có kẻ cột rõ ràng: loai='bang'\nChuyển ký hiệu toán học"
-          " sang text chuẩn (x^2, ∈, ≤, ≥, √, ∅). Bỏ qua chữ gạch xóa. Giữ"
-          " nguyên bài làm hoặc lỗi chính tả gốc."
+          " khi ảnh có chữ viết.\n"
+          "Quy tắc phân loại từng khối trong 'khoi_noi_dung':\n"
+          "- Tiêu đề/đề mục/quốc hiệu: loai='tieu_de'\n"
+          "- Đoạn văn bản, đề bài, lời giải, công thức viết tay:"
+          " loai='doan_van'\n"
+          "- Khung bảng có kẻ cột rõ ràng: loai='bang'\n"
+          "Chuyển ký hiệu toán học sang text chuẩn (x^2, ∈, ≤, ≥, √, ∅). Bỏ qua"
+          " chữ gạch xóa. Giữ nguyên bài làm hoặc lỗi chính tả gốc."
       )
       for idx, f in enumerate(all_files):
         fname = getattr(f, "name", f"Camera_{idx+1}.jpg")
@@ -505,3 +508,72 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
               data=f.getvalue(), mime_type="application/pdf"
           )
         else:
+          part = ImageOps.exif_transpose(Image.open(f))
+          part.thumbnail((2400, 2400))
+        res = call_gemini(client, [part, prompt], box)
+        raw = json.loads(res.text)
+        blocks = raw.get("khoi_noi_dung", list()) if isinstance(raw, dict) else list()
+        if blocks:
+          raw_docs.append({"ten_file": fname, "khoi_noi_dung": blocks})
+        pbar.progress((idx + 1) / total)
+        if idx < total - 1:
+          time.sleep(1.5)
+
+      final_docs = smart_merge_docs(raw_docs)
+
+      if not final_docs:
+        st.session_state["smart_docs"] = list()
+        box.warning(
+            "⚠️ Không tìm thấy nội dung chữ viết nào trong các file bạn đã tải"
+            " lên!"
+        )
+      else:
+        if check_spell:
+          final_docs = audit_docs(client, final_docs, box, doc_mode)
+        st.session_state["smart_docs"] = final_docs
+        st.session_state["dl_word"] = make_word(final_docs, check_spell)
+        st.session_state["dl_excel"] = make_excel(final_docs, check_spell)
+        st.session_state["dl_pdf"] = make_pdf(final_docs, check_spell)
+        box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra nội dung!")
+    except Exception as e:
+      st.error(f"❌ Có lỗi xảy ra: {e}")
+
+if st.session_state.get("smart_docs"):
+  docs = st.session_state["smart_docs"]
+  c1, c2, c3 = st.columns(3)
+  if st.session_state.get("dl_word"):
+    c1.download_button(
+        "📥 Tải file Word (.docx)",
+        st.session_state["dl_word"],
+        "TaiLieu_Chuan.docx",
+        use_container_width=True,
+    )
+  if st.session_state.get("dl_excel"):
+    c2.download_button(
+        "📥 Tải file Excel (.xlsx)",
+        st.session_state["dl_excel"],
+        "TaiLieu_Chuan.xlsx",
+        use_container_width=True,
+    )
+  if st.session_state.get("dl_pdf"):
+    c3.download_button(
+        "📥 Tải file PDF (.pdf)",
+        st.session_state["dl_pdf"],
+        "TaiLieu_Chuan.pdf",
+        use_container_width=True,
+    )
+
+  with st.expander("👁️ Xem nhanh nội dung vừa số hóa", expanded=True):
+    for i, d in enumerate(docs, 1):
+      st.markdown(f"**--- Tài liệu {i} ---**")
+      for b in d.get("khoi_noi_dung", list()):
+        if b.get("loai") == "bang" and b.get("cot"):
+          rows_clean = [r[: len(b["cot"])] for r in b.get("hang", list())]
+          st.dataframe(
+              pd.DataFrame(rows_clean, columns=b["cot"]),
+              use_container_width=True,
+          )
+        else:
+          st.write(b.get("noi_dung", ""))
+
+  err_summary = list()
