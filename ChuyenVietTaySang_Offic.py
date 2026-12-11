@@ -445,15 +445,14 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
             total = len(all_files)
             pbar = st.progress(0)
             box = st.empty()
-            prompt = (
-                "Bạn là hệ thống OCR siêu chính xác. Hãy đọc NGUYÊN VĂN 100% mọi chữ viết xuất hiện trong hình ảnh/tài liệu tiếng Việt này "
-                "(bao gồm văn bản đánh máy, chữ viết tay bằng bút mực/bút chì mờ trên giấy kẻ ngang, công thức toán học và ký hiệu tập hợp). "
-                "BẮT BUỘC trích xuất toàn bộ nội dung có trong ảnh, tuyệt đối không trả về mảng rỗng khi ảnh có chữ viết.\n"
-                "Quy tắc phân loại từng khối trong 'khoi_noi_dung':\n"
-                "- Tiêu đề/đề mục/quốc hiệu: loai='tieu_de'\n"
-                "- Đoạn văn bản, đề bài, lời giải, công thức viết tay: loai='doan_van'\n"
-                "- Khung bảng có kẻ cột rõ ràng: loai='bang'\n"
-                "Chuyển ký hiệu toán học sang text chuẩn (x^2, ∈, ≤, ≥, √, ∅). Bỏ qua chữ gạch xóa. Giữ nguyên bài làm hoặc lỗi chính tả gốc."
+                        prompt = (
+                "Hãy chép lại NGUYÊN VĂN nội dung trong ảnh thành từng dòng riêng biệt, trình bày sạch sẽ giống hệt trang viết tay.\n"
+                "QUY TẮC BẮT BUỘC:\n"
+                "1. TUYỆT ĐỐI KHÔNG viết lời mở đầu hay giải thích (không viết 'Dưới đây là...').\n"
+                "2. TUYỆT ĐỐI KHÔNG dùng mã LaTeX (cấm dùng $, \\mathbb, \\text, \\begin, \\hspace, \\mid, \\le) và KHÔNG dùng ký hiệu Markdown (**, ---, ~~).\n"
+                "3. Dùng trực tiếp ký tự toán học Unicode chuẩn để hiển thị đẹp trên Word: ∈, ∉, ℕ, ℤ, ℚ, ℝ, ≤, ≥, ≠, √, ², ³, ⋮, →, ∅ (ví dụ viết: B = { x ∈ ℕ | x² < 30 }).\n"
+                "4. Bỏ qua hoàn toàn các chữ/số đã bị gạch xóa.\n"
+                "5. Tách mỗi câu, mỗi ý thành một phần tử riêng trong danh sách 'khoi_noi_dung' (mỗi dòng là một object)."
             )
             for idx, f in enumerate(all_files):
                 fname = getattr(f, "name", f"Camera_{idx+1}.jpg")
@@ -472,6 +471,16 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
                 blocks = raw.get("khoi_noi_dung", list()) if isinstance(raw, dict) else list()
 
                 if not blocks:
+                    res_txt = client.models.generate_content(
+                        model="gemini-3.8-flash",
+                        contents=[part, prompt],
+                    )
+                    if res_txt.text and res_txt.text.strip():
+                        lines = [ln.strip() for ln in res_txt.text.strip().splitlines() if ln.strip()]
+                        blocks = [{"loai": "doan_van", "noi_dung": ln, "ghi_chu_loi": ""} for ln in lines]
+
+                if blocks:
+                    raw_docs.append({"ten_file": fname, "khoi_noi_dung": blocks})
                     res_txt = client.models.generate_content(
                         model="gemini-3.8-flash",
                         contents=[part, "Hãy chép lại nguyên văn toàn bộ chữ viết tay và công thức toán có trong ảnh này:"],
