@@ -20,7 +20,7 @@ default_key = st.secrets.get("GEMINI_API_KEY", "") if "GEMINI_API_KEY" in st.sec
 api_key = st.sidebar.text_input("🔑 Mã Gemini API Key:", value=default_key, type="password", placeholder="Dán mã AIzaSy... vào đây")
 
 with st.sidebar.expander("❓ Hướng dẫn lấy mã API Key miễn phí", expanded=not bool(api_key)):
-    studio_url = "https://aistudio." + "https://google.com"
+        studio_url = "https://aistudio.google.com/api-keys"
     st.markdown(
         f"1. Truy cập **[Google AI Studio]({studio_url})** và đăng nhập tài khoản Google.\n"
         "2. Bấm nút **Create API key** (Tạo khóa API).\n"
