@@ -433,8 +433,6 @@ def audit_docs(client, docs, box, mode):
         parsed = json.loads(res.text)
         audited_docs.append(parsed if (isinstance(parsed, dict) and "khoi_noi_dung" in parsed) else d)
     return audited_docs
-
-
 if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primary"):
     if not api_key:
         st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
@@ -500,56 +498,53 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
                 st.session_state["dl_excel"] = make_excel(final_docs, check_spell)
                 st.session_state["dl_pdf"] = make_pdf(final_docs, check_spell)
                 box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra nội dung!")
-    except Exception as e:
-      st.error(f"❌ Có lỗi xảy ra: {e}")
+        except Exception as e:
+            st.error(f"❌ Có lỗi xảy ra: {e}")
 
 if st.session_state.get("smart_docs"):
-  docs = st.session_state["smart_docs"]
-  c1, c2, c3 = st.columns(3)
-  if st.session_state.get("dl_word"):
-    c1.download_button("📥 Tải file Word (.docx)", st.session_state["dl_word"], "TaiLieu_Chuan.docx", use_container_width=True)
-  if st.session_state.get("dl_excel"):
-    c2.download_button("📥 Tải file Excel (.xlsx)", st.session_state["dl_excel"], "TaiLieu_Chuan.xlsx", use_container_width=True)
-  if st.session_state.get("dl_pdf"):
-    c3.download_button("📥 Tải file PDF (.pdf)", st.session_state["dl_pdf"], "TaiLieu_Chuan.pdf", use_container_width=True)
+    docs = st.session_state["smart_docs"]
+    c1, c2, c3 = st.columns(3)
+    if st.session_state.get("dl_word"):
+        c1.download_button("📥 Tải file Word (.docx)", st.session_state["dl_word"], "TaiLieu_Chuan.docx", use_container_width=True)
+    if st.session_state.get("dl_excel"):
+        c2.download_button("📥 Tải file Excel (.xlsx)", st.session_state["dl_excel"], "TaiLieu_Chuan.xlsx", use_container_width=True)
+    if st.session_state.get("dl_pdf"):
+        c3.download_button("📥 Tải file PDF (.pdf)", st.session_state["dl_pdf"], "TaiLieu_Chuan.pdf", use_container_width=True)
 
-  with st.expander("👁️ Xem nhanh nội dung vừa số hóa", expanded=True):
+    with st.expander("👁️ Xem nhanh nội dung vừa số hóa", expanded=True):
+        for i, d in enumerate(docs, 1):
+            st.markdown(f"**--- Tài liệu {i} ---**")
+            for b in d.get("khoi_noi_dung", list()):
+                if b.get("loai") == "bang" and b.get("cot"):
+                    rows_clean = [r[: len(b["cot"])] for r in b.get("hang", list())]
+                    st.dataframe(pd.DataFrame(rows_clean, columns=b["cot"]), use_container_width=True)
+                else:
+                    st.write(b.get("noi_dung", ""))
+
+    err_summary = list()
     for i, d in enumerate(docs, 1):
-      st.markdown(f"**--- Tài liệu {i} ---**")
-      for b in d.get("khoi_noi_dung", list()):
-        if b.get("loai") == "bang" and b.get("cot"):
-          rows_clean = [r[: len(b["cot"])] for r in b.get("hang", list())]
-          st.dataframe(pd.DataFrame(rows_clean, columns=b["cot"]), use_container_width=True)
+        for b in d.get("khoi_noi_dung", list()):
+            if b.get("loai") == "bang" and b.get("cot"):
+                cols = b["cot"]
+                for r in b.get("hang", list()):
+                    vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+                    rn = str(vals[len(cols)]).strip() if len(vals) > len(cols) else ""
+                    if rn:
+                        err_summary.append({
+                            "Tài liệu": f"Phần {i}",
+                            "Nội dung": " | ".join(str(x) for x in vals[: len(cols)]),
+                            "Nhận xét / Lỗi phát hiện": rn,
+                        })
+            elif str(b.get("ghi_chu_loi", "")).strip():
+                err_summary.append({
+                    "Tài liệu": f"Phần {i}",
+                    "Nội dung": str(b.get("noi_dung", ""))[:100],
+                    "Nhận xét / Lỗi phát hiện": str(b["ghi_chu_loi"]).strip(),
+                })
+
+    if check_spell:
+        if err_summary:
+            st.subheader(f"⚠️ Danh sách {len(err_summary)} lỗi / nhận xét cần lưu ý")
+            st.dataframe(pd.DataFrame(err_summary), use_container_width=True)
         else:
-          st.write(b.get("noi_dung", ""))
-
-  err_summary = list()
-  for i, d in enumerate(docs, 1):
-    for b in d.get("khoi_noi_dung", list()):
-      if b.get("loai") == "bang" and b.get("cot"):
-        cols = b["cot"]
-        for r in b.get("hang", list()):
-          vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
-          rn = str(vals[len(cols)]).strip() if len(vals) > len(cols) else ""
-          if rn:
-            err_summary.append({
-                "Tài liệu": f"Phần {i}",
-                "Nội dung": " | ".join(str(x) for x in vals[: len(cols)]),
-                "Nhận xét / Lỗi phát hiện": rn,
-            })
-      elif str(b.get("ghi_chu_loi", "")).strip():
-        err_summary.append({
-            "Tài liệu": f"Phần {i}",
-            "Nội dung": str(b.get("noi_dung", ""))[:100],
-            "Nhận xét / Lỗi phát hiện": str(b["ghi_chu_loi"]).strip(),
-        })
-
-  if check_spell:
-    if err_summary:
-      st.subheader(f"⚠️ Danh sách {len(err_summary)} lỗi / nhận xét cần lưu ý")
-      st.dataframe(pd.DataFrame(err_summary), use_container_width=True)
-    else:
-      st.info("✅ Không phát hiện lỗi sai nào.")
-
-
-
+            st.info("✅ Không phát hiện lỗi sai nào.")
