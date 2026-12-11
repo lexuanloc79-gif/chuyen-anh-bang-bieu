@@ -98,17 +98,50 @@ with tab_cam:
 
 all_files = list(uploaded_files or []) + st.session_state.get("cam_photos", [])
 
+# Cấu trúc Schema ép buộc Gemini trả về đúng định dạng 100%
+DOC_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "khoi_noi_dung": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "loai": {
+                        "type": "STRING",
+                        "enum": ["tieu_de", "doan_van", "bang"],
+                    },
+                    "noi_dung": {"type": "STRING"},
+                    "ghi_chu_loi": {"type": "STRING"},
+                    "cot": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "hang": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "ARRAY",
+                            "items": {"type": "STRING"},
+                        },
+                    },
+                },
+                "required": ["loai", "noi_dung", "ghi_chu_loi"],
+            },
+        }
+    },
+    "required": ["khoi_noi_dung"],
+}
+
 
 def call_gemini(client, contents, box):
   last_err = None
-  for m in ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-3.5-flash"]:
+  for m in ["gemini-2.5-flash", "gemini-3-flash-preview"]:
     for i in range(5):
       try:
         return client.models.generate_content(
             model=m,
             contents=contents,
             config=types.GenerateContentConfig(
-                response_mime_type="application/json", temperature=0.1
+                response_mime_type="application/json",
+                response_schema=DOC_SCHEMA,
+                temperature=0.1,
             ),
         )
       except Exception as e:
@@ -271,9 +304,6 @@ def make_excel(docs, notes):
               max(max((len(str(c.value or "")) for c in col), default=12) + 4, 15),
               55,
           )
-    if "Sheet" in w.book.sheetnames and len(w.book.sheetnames) > 1:
-      del w.book["Sheet"]
-  return out.getvalue()
 def get_unicode_font():
   fp = "DejaVuSans.ttf"
   if os.path.exists(fp):
@@ -445,21 +475,17 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
       raw_docs, total = [], len(all_files)
       pbar, box = st.progress(0), st.empty()
       prompt = (
-          "Hãy đọc NGUYÊN VĂN 100% mọi chữ viết trong hình ảnh/tài liệu tiếng"
-          " Việt này (bao gồm văn bản in, chữ viết tay bằng bút mực/bút chì,"
-          " ghi chú trên vở kẻ ngang, và các công thức/ký hiệu toán học). TUYỆT"
-          " ĐỐI KHÔNG bỏ qua nội dung chỉ vì đây là trang vở viết tay hay bài"
-          " tập nháp. Chuyển các ký hiệu toán học thành dạng text dễ đọc (ví"
-          " dụ: x^2, ∈, ≤, ≥, √2, ∅). Bỏ qua các chữ đã bị gạch xóa.\nPhân"
-          " loại bố cục thực tế:\n- Tiêu đề/đề mục/quốc hiệu: loai='tieu_de'\n-"
-          " Đoạn văn bản, lời giải, công thức viết tay, chữ ký:"
-          " loai='doan_van'\n- Khung bảng có kẻ cột rõ ràng: loai='bang' (KHÔNG"
-          " biến đoạn văn hay công thức thành bảng).\nGiữ nguyên lỗi chính tả"
-          ' hoặc bài làm gốc của người viết. Trả về JSON: {"khoi_noi_dung":'
-          ' [{"loai": "tieu_de", "noi_dung": "...", "ghi_chu_loi": ""},'
-          ' {"loai": "doan_van", "noi_dung": "...", "ghi_chu_loi": ""},'
-          ' {"loai": "bang", "cot": ["Cột 1", "Cột 2"], "hang": [["giá trị 1",'
-          ' "giá trị 2", ""]]}]}'
+          "Bạn là hệ thống OCR siêu chính xác. Hãy đọc NGUYÊN VĂN 100% mọi chữ"
+          " viết xuất hiện trong hình ảnh/tài liệu tiếng Việt này (bao gồm văn"
+          " bản đánh máy, chữ viết tay bằng bút mực/bút chì mờ trên giấy kẻ"
+          " ngang, công thức toán học và ký hiệu tập hợp). BẮT BUỘC trích xuất"
+          " toàn bộ nội dung có trong ảnh, tuyệt đối không trả về mảng rỗng"
+          " khi ảnh có chữ viết.\nQuy tắc phân loại từng khối trong"
+          " 'khoi_noi_dung':\n- Tiêu đề/đề mục/quốc hiệu: loai='tieu_de'\n-"
+          " Đoạn văn bản, đề bài, lời giải, công thức viết tay: loai='doan_van'\n-"
+          " Khung bảng có kẻ cột rõ ràng: loai='bang'\nChuyển ký hiệu toán học"
+          " sang text chuẩn (x^2, ∈, ≤, ≥, √, ∅). Bỏ qua chữ gạch xóa. Giữ"
+          " nguyên bài làm hoặc lỗi chính tả gốc."
       )
       for idx, f in enumerate(all_files):
         fname = getattr(f, "name", f"Camera_{idx+1}.jpg")
@@ -476,12 +502,9 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
           part.thumbnail((2400, 2400))
         res = call_gemini(client, [part, prompt], box)
         raw = json.loads(res.text)
-        items = raw if isinstance(raw, list) else [raw]
-        for it in items:
-          if isinstance(it, dict) and "khoi_noi_dung" in it:
-            raw_docs.append(
-                {"ten_file": fname, "khoi_noi_dung": it["khoi_noi_dung"]}
-            )
+        blocks = raw.get("khoi_noi_dung", []) if isinstance(raw, dict) else []
+        if blocks:
+          raw_docs.append({"ten_file": fname, "khoi_noi_dung": blocks})
         pbar.progress((idx + 1) / total)
         if idx < total - 1:
           time.sleep(1.5)
@@ -530,4 +553,13 @@ if st.session_state.get("smart_docs"):
         use_container_width=True,
     )
 
-
+  with st.expander("👁️ Xem nhanh nội dung vừa số hóa", expanded=True):
+    for i, d in enumerate(docs, 1):
+      st.markdown(f"**--- Tài liệu {i} ---**")
+      for b in d.get("khoi_noi_dung", []):
+        if b.get("loai") == "bang" and b.get("cot"):
+          st.dataframe(
+              pd.DataFrame(
+                  [r[: len(b["cot"])] for r in b.get("hang", [])],
+                  columns=b["cot"],
+              ),
