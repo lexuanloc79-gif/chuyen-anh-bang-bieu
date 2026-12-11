@@ -19,7 +19,7 @@ st.set_page_config(
 )
 st.title("📄 Số Hóa Nguyên Văn & Kiểm Tra Lỗi Tài Liệu (Word / Excel / PDF)")
 
-# --- THANH BÊN TRÁI: API KEY & HƯỚNG DẪN ---
+# --- THANH BÊN TRÁI: API KEY & CHẾ ĐỘ XỬ LÝ ---
 default_key = (
     st.secrets.get("GEMINI_API_KEY", "")
     if "GEMINI_API_KEY" in st.secrets
@@ -35,16 +35,25 @@ api_key = st.sidebar.text_input(
 with st.sidebar.expander(
     "❓ Hướng dẫn lấy mã API Key miễn phí", expanded=not bool(api_key)
 ):
-    studio_url = "https://aistudio.google.com/api-keys?utm_source=google&utm_medium=cpc&utm_campaign=Cloud-SS-DR-AIS-FY26-global-gsem-1713578&utm_content=text-ad&utm_term=KW_ai%20studio&gad_source=1&gad_campaignid=23417416052&gbraid=0AAAAACn9t67bgPA_WuyNwyqHq0Ub4bvW4&gclid=EAIaIQobChMI7Krt4s_LmAMV88VMAh2WsQPBEAAYASAAEgLCs_D_BwE"
-    st.markdown(
+  studio_url = "https://aistudio.google.com/api-keys?utm_source=google&utm_medium=cpc&utm_campaign=Cloud-SS-DR-AIS-FY26-global-gsem-1713578&utm_content=text-ad&utm_term=KW_ai%20studio&gad_source=1&gad_campaignid=23417416052&gbraid=0AAAAACn9t67bgPA_WuyNwyqHq0Ub4bvW4&gclid=EAIaIQobChMI7Krt4s_LmAMV88VMAh2WsQPBEAAYASAAEgLCs_D_BwE"
+  st.markdown(
       f"1. Truy cập **[Google AI Studio]({studio_url})** và đăng nhập tài khoản"
       " Google.\n2. Bấm nút **Create API key** (Tạo khóa API).\n3. Chọn dự án"
       " có sẵn (hoặc bấm *Create API key in new project*).\n4. **Copy** đoạn mã"
       " bắt đầu bằng `AIzaSy...` và dán vào ô bên trên."
   )
 
+doc_mode = st.sidebar.radio(
+    "📌 Loại tài liệu cần xử lý:",
+    [
+        "Văn bản hành chính / Hồ sơ đất đai",
+        "Vở ghi chép / Chấm bài tập (Toán, Văn...)",
+    ],
+    index=0,
+)
+
 check_spell = st.sidebar.checkbox(
-    "🔍 Soi lỗi chính tả, SĐT & trùng lặp (tô vàng ở bản tải về)", value=True
+    "🔍 Bật kiểm tra lỗi / Chấm bài (tô vàng ở bản tải về)", value=True
 )
 
 # --- CHỌN FILE HOẶC CHỤP CAMERA ĐIỆN THOẠI ---
@@ -54,7 +63,8 @@ tab_upload, tab_cam = st.tabs(
 
 with tab_upload:
   uploaded_files = st.file_uploader(
-      "Chọn các file ảnh hoặc PDF (văn bản hành chính, biên bản, bảng kê...):",
+      "Chọn các file ảnh hoặc PDF (văn bản hành chính, vở viết tay, bảng"
+      " kê...):",
       type=["png", "jpg", "jpeg", "webp", "pdf"],
       accept_multiple_files=True,
   )
@@ -199,7 +209,7 @@ def make_word(docs, notes):
         if notes and note:
           for run in p.runs:
             run.font.highlight_color = 7
-          rn = p.add_run(f"  [⚠️ Kiểm tra: {note}]")
+          rn = p.add_run(f"  [⚠️ Nhận xét: {note}]")
           rn.font.color.rgb, rn.italic = RGBColor(156, 0, 6), True
   out = io.BytesIO()
   doc.save(out)
@@ -378,32 +388,44 @@ def make_pdf(docs, notes):
   return bytes(pdf.output())
 
 
-def audit_docs(client, docs, box):
+def audit_docs(client, docs, box, mode):
   audited_docs = []
   for idx, d in enumerate(docs, 1):
     box.info(
-        f"🔍 Bước 2/2: Đang soi từng chữ & số liệu của Tài liệu {idx}/{len(docs)}..."
+        f"🔍 Bước 2/2: Đang kiểm tra nội dung của Tài liệu {idx}/{len(docs)}..."
     )
-    audit_prompt = (
-        "Bạn là biên tập viên chính tả và chuyên gia thẩm định hồ sơ đất đai"
-        " tiếng Việt cực kỳ khắt khe. Hãy rà soát từng từ, từng con số trong"
-        " JSON tài liệu dưới đây và điền chi tiết TẤT CẢ lỗi phát hiện được vào"
-        " trường 'ghi_chu_loi' (với đoạn văn/tiêu đề) hoặc phần tử cuối cùng của"
-        " mỗi hàng (với bảng biểu — nhớ đảm bảo độ dài mỗi hàng bằng số cột +"
-        " 1). BẮT BUỘC soi kỹ 5 lỗi sau:\n1. Lỗi chính tả tiếng Việt: sai dấu"
-        " hỏi/ngã, sai phụ âm đầu (l/n, s/x, tr/ch, r/d/gi, c/k/q), viết thiếu"
-        " dấu (ví dụ 'Hoc -> Học', 'đắt -> đất'), lặp từ, sai ngữ pháp hoặc từ"
-        " ngữ tối nghĩa.\n2. Trùng lặp dữ liệu: trùng mã định danh / số thửa /"
-        " STT trong cùng bảng (ghi rõ 'Trùng mã ... phía trên').\n3. Số điện"
-        " thoại: SĐT di động VN phải đủ 10 số và đúng đầu số phổ biến 03, 05,"
-        " 07, 08, 09 (báo rõ nếu thừa/thiếu số, sai đầu số như 099, hoặc thiếu"
-        " SĐT).\n4. CCCD & Ký hiệu đất: CCCD phải đủ 12 số (bắt đầu bằng 0), mã"
-        " loại đất đúng quy định (ONT, ODT, CLN, LUC, BHK, HNK, NTS, RSX...).\n5."
-        " GIỮ NGUYÊN 100% nội dung gốc trong 'noi_dung' và các cột dữ liệu, chỉ"
-        " ghi lỗi vào trường ghi chú (để trống \"\" nếu hoàn toàn đúng).\nDữ"
-        " liệu cần kiểm tra:\n"
-        + json.dumps(d, ensure_ascii=False)
-    )
+    if "bài tập" in mode.lower():
+      audit_prompt = (
+          "Bạn là giáo viên giỏi chuyên chấm bài tập và kiểm tra vở ghi chép"
+          " học sinh. Hãy rà soát từng dòng, từng bài làm và phép tính trong"
+          " JSON tài liệu dưới đây. Nếu phát hiện lỗi chính tả hoặc giải sai"
+          " kết quả toán học/kiến thức, hãy ghi rõ nhận xét và đáp án đúng vào"
+          " trường 'ghi_chu_loi' (với đoạn văn) hoặc phần tử cuối của hàng (với"
+          " bảng). Nếu làm đúng hoàn toàn thì để trống \"\". GIỮ NGUYÊN 100% nội"
+          " dung gốc ở trường 'noi_dung'.\nDữ liệu cần chấm:\n"
+          + json.dumps(d, ensure_ascii=False)
+      )
+    else:
+      audit_prompt = (
+          "Bạn là biên tập viên chính tả và chuyên gia thẩm định hồ sơ đất đai"
+          " tiếng Việt cực kỳ khắt khe. Hãy rà soát từng từ, từng con số trong"
+          " JSON tài liệu dưới đây và điền chi tiết TẤT CẢ lỗi phát hiện được"
+          " vào trường 'ghi_chu_loi' (với đoạn văn/tiêu đề) hoặc phần tử cuối"
+          " cùng của mỗi hàng (với bảng biểu — nhớ đảm bảo độ dài mỗi hàng"
+          " bằng số cột + 1). BẮT BUỘC soi kỹ 5 lỗi sau:\n1. Lỗi chính tả tiếng"
+          " Việt: sai dấu hỏi/ngã, sai phụ âm đầu (l/n, s/x, tr/ch, r/d/gi,"
+          " c/k/q), viết thiếu dấu (ví dụ 'Hoc -> Học', 'đắt -> đất'), lặp từ,"
+          " sai ngữ pháp hoặc từ ngữ tối nghĩa.\n2. Trùng lặp dữ liệu: trùng mã"
+          " định danh / số thửa / STT trong cùng bảng (ghi rõ 'Trùng mã ..."
+          " phía trên').\n3. Số điện thoại: SĐT di động VN phải đủ 10 số và"
+          " đúng đầu số phổ biến 03, 05, 07, 08, 09 (báo rõ nếu thừa/thiếu số,"
+          " sai đầu số như 099, hoặc thiếu SĐT).\n4. CCCD & Ký hiệu đất: CCCD"
+          " phải đủ 12 số (bắt đầu bằng 0), mã loại đất đúng quy định (ONT, ODT,"
+          " CLN, LUC, BHK, HNK, NTS, RSX...).\n5. GIỮ NGUYÊN 100% nội dung gốc"
+          " trong 'noi_dung' và các cột dữ liệu, chỉ ghi lỗi vào trường ghi chú"
+          ' (để trống "" nếu hoàn toàn đúng).\nDữ liệu cần kiểm tra:\n'
+          + json.dumps(d, ensure_ascii=False)
+      )
     res = call_gemini(client, [audit_prompt], box)
     parsed = json.loads(res.text)
     audited_docs.append(
@@ -423,17 +445,21 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
       raw_docs, total = [], len(all_files)
       pbar, box = st.progress(0), st.empty()
       prompt = (
-          "Hãy đọc NGUYÊN VĂN 100% tài liệu/hình ảnh tiếng Việt này và tái tạo"
-          " đúng bố cục thực tế của nó: phần nào là tiêu đề/quốc hiệu thì ghi"
-          ' loai="tieu_de", phần nào là đoạn văn bản hành chính/lời văn/chữ'
-          ' ký (cả chữ in lẫn chữ viết tay) thì ghi loai="doan_van", CHỈ phần'
-          " nào thực sự là khung bảng kẻ cột mới ghi loai=\"bang\". TUYỆT ĐỐI"
-          " KHÔNG biến đoạn văn thành bảng. Giữ nguyên lỗi chính tả gốc và số"
-          ' 0 đầu SĐT/CCCD. Trả về JSON: {"khoi_noi_dung": [{"loai":'
-          ' "tieu_de", "noi_dung": "...", "ghi_chu_loi": ""}, {"loai":'
-          ' "doan_van", "noi_dung": "...", "ghi_chu_loi": ""}, {"loai": "bang",'
-          ' "cot": ["Cột 1", "Cột 2"], "hang": [["giá trị 1", "giá trị 2",'
-          ' ""]]}]}'
+          "Hãy đọc NGUYÊN VĂN 100% mọi chữ viết trong hình ảnh/tài liệu tiếng"
+          " Việt này (bao gồm văn bản in, chữ viết tay bằng bút mực/bút chì,"
+          " ghi chú trên vở kẻ ngang, và các công thức/ký hiệu toán học). TUYỆT"
+          " ĐỐI KHÔNG bỏ qua nội dung chỉ vì đây là trang vở viết tay hay bài"
+          " tập nháp. Chuyển các ký hiệu toán học thành dạng text dễ đọc (ví"
+          " dụ: x^2, ∈, ≤, ≥, √2, ∅). Bỏ qua các chữ đã bị gạch xóa.\nPhân"
+          " loại bố cục thực tế:\n- Tiêu đề/đề mục/quốc hiệu: loai='tieu_de'\n-"
+          " Đoạn văn bản, lời giải, công thức viết tay, chữ ký:"
+          " loai='doan_van'\n- Khung bảng có kẻ cột rõ ràng: loai='bang' (KHÔNG"
+          " biến đoạn văn hay công thức thành bảng).\nGiữ nguyên lỗi chính tả"
+          ' hoặc bài làm gốc của người viết. Trả về JSON: {"khoi_noi_dung":'
+          ' [{"loai": "tieu_de", "noi_dung": "...", "ghi_chu_loi": ""},'
+          ' {"loai": "doan_van", "noi_dung": "...", "ghi_chu_loi": ""},'
+          ' {"loai": "bang", "cot": ["Cột 1", "Cột 2"], "hang": [["giá trị 1",'
+          ' "giá trị 2", ""]]}]}'
       )
       for idx, f in enumerate(all_files):
         fname = getattr(f, "name", f"Camera_{idx+1}.jpg")
@@ -447,7 +473,7 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
           )
         else:
           part = ImageOps.exif_transpose(Image.open(f))
-          part.thumbnail((2000, 2000))
+          part.thumbnail((2400, 2400))
         res = call_gemini(client, [part, prompt], box)
         raw = json.loads(res.text)
         items = raw if isinstance(raw, list) else [raw]
@@ -465,18 +491,17 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
       if not final_docs:
         st.session_state["smart_docs"] = []
         box.warning(
-            "⚠️ Không tìm thấy nội dung văn bản hoặc bảng biểu nào trong các"
-            " file bạn đã tải lên (ví dụ: ảnh chỉ có hình minh họa hoặc bị"
-            " trắng)."
+            "⚠️ Không tìm thấy nội dung chữ viết nào trong các file bạn đã tải"
+            " lên!"
         )
       else:
         if check_spell:
-          final_docs = audit_docs(client, final_docs, box)
+          final_docs = audit_docs(client, final_docs, box, doc_mode)
         st.session_state["smart_docs"] = final_docs
         st.session_state["dl_word"] = make_word(final_docs, check_spell)
         st.session_state["dl_excel"] = make_excel(final_docs, check_spell)
         st.session_state["dl_pdf"] = make_pdf(final_docs, check_spell)
-        box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra lỗi!")
+        box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra nội dung!")
     except Exception as e:
       st.error(f"❌ Có lỗi xảy ra: {e}")
 
@@ -485,7 +510,7 @@ if st.session_state.get("smart_docs"):
   c1, c2, c3 = st.columns(3)
   if st.session_state.get("dl_word"):
     c1.download_button(
-        "📥 Tải file Word chuẩn văn bản (.docx)",
+        "📥 Tải file Word (.docx)",
         st.session_state["dl_word"],
         "TaiLieu_Chuan.docx",
         use_container_width=True,
@@ -505,29 +530,4 @@ if st.session_state.get("smart_docs"):
         use_container_width=True,
     )
 
-  err_summary = []
-  for i, d in enumerate(docs, 1):
-    for b in d.get("khoi_noi_dung", []):
-      if b.get("loai") == "bang" and b.get("cot"):
-        cols = b["cot"]
-        for r in b.get("hang", []):
-          vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
-          rn = str(vals[len(cols)]).strip() if len(vals) > len(cols) else ""
-          if rn:
-            err_summary.append({
-                "Tài liệu": f"Phần {i}",
-                "Nội dung": " | ".join(str(x) for x in vals[: len(cols)]),
-                "Lỗi phát hiện": rn,
-            })
-      elif str(b.get("ghi_chu_loi", "")).strip():
-        err_summary.append({
-            "Tài liệu": f"Phần {i}",
-            "Nội dung": str(b.get("noi_dung", ""))[:90],
-            "Lỗi phát hiện": str(b["ghi_chu_loi"]).strip(),
-        })
 
-  if check_spell:
-    if err_summary:
-      st.subheader(
-          f"⚠️ Danh sách {len(err_summary)} lỗi chính tả / số liệu cần lưu ý"
-      )
