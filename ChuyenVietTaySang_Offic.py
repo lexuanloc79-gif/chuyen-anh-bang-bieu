@@ -303,299 +303,201 @@ def make_excel(docs, notes):
       del w.book["Sheet"]
   return out.getvalue()
 def get_unicode_font():
-  fp = "DejaVuSans.ttf"
-  if os.path.exists(fp):
-    with open(fp, "rb") as f:
-      if f.read(4) not in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"typ1"):
-        os.remove(fp)
-
-  if not os.path.exists(fp):
-    urls = [
-        (
-            "https://raw.githubusercontent."
-            + "com/dejavu-fonts/dejavu-fonts/master/ttf/DejaVuSans.ttf"
-        ),
-        (
-            "https://cdn.jsdelivr."
-            + "net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSans.ttf"
-        ),
-    ]
-    for u in urls:
-      try:
-        urllib.request.urlretrieve(u, fp)
+    fp = "DejaVuSans.ttf"
+    if os.path.exists(fp):
         with open(fp, "rb") as f:
-          if f.read(4) in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"typ1"):
-            return fp
-        os.remove(fp)
-      except Exception:
-        if os.path.exists(fp):
-          os.remove(fp)
-        continue
-    return None
-  return fp
+            if f.read(4) not in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"typ1"):
+                os.remove(fp)
+
+    if not os.path.exists(fp):
+        urls = [
+            "https://raw.githubusercontent." + "com/dejavu-fonts/dejavu-fonts/master/ttf/DejaVuSans.ttf",
+            "https://cdn.jsdelivr." + "net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSans.ttf",
+        ]
+        for u in urls:
+            try:
+                urllib.request.urlretrieve(u, fp)
+                with open(fp, "rb") as f:
+                    if f.read(4) in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"typ1"):
+                        return fp
+                os.remove(fp)
+            except Exception:
+                if os.path.exists(fp):
+                    os.remove(fp)
+                continue
+        return None
+    return fp
 
 
 def make_pdf(docs, notes):
-  fp = get_unicode_font()
-  pdf = FPDF("P", "mm", "A4")
-  use_unicode = False
-  if fp:
-    try:
-      pdf.add_font("DejaVu", "", fp)
-      pdf.add_font("DejaVu", "B", fp)
-      font_name = "DejaVu"
-      use_unicode = True
-    except Exception:
-      font_name = "Helvetica"
-  else:
-    font_name = "Helvetica"
+    fp = get_unicode_font()
+    pdf = FPDF("P", "mm", "A4")
+    use_unicode = False
+    if fp:
+        try:
+            pdf.add_font("DejaVu", "", fp)
+            pdf.add_font("DejaVu", "B", fp)
+            font_name = "DejaVu"
+            use_unicode = True
+        except Exception:
+            font_name = "Helvetica"
+    else:
+        font_name = "Helvetica"
 
-  def clean_txt(text):
-    s = str(text)
-    return s if use_unicode else s.encode("latin-1", "replace").decode("latin-1")
+    def clean_txt(text):
+        s = str(text)
+        return s if use_unicode else s.encode("latin-1", "replace").decode("latin-1")
 
-  if not docs:
-    pdf.add_page()
-    pdf.set_font(font_name, "", 11)
-    pdf.multi_cell(
-        0,
-        7,
-        clean_txt("Không trích xuất được nội dung văn bản nào từ tài liệu."),
-    )
-    return bytes(pdf.output())
+    if not docs:
+        pdf.add_page()
+        pdf.set_font(font_name, "", 11)
+        pdf.multi_cell(0, 7, clean_txt("Không trích xuất được nội dung văn bản nào từ tài liệu."))
+        return bytes(pdf.output())
 
-  for d in docs:
-    pdf.add_page()
-    for b in d.get("khoi_noi_dung", list()):
-      t = b.get("loai", "doan_van")
-      note = str(b.get("ghi_chu_loi", "")).strip()
-      if t == "tieu_de":
-        pdf.set_font(font_name, "B", 12)
-        pdf.multi_cell(0, 7, clean_txt(b.get("noi_dung", "")), align="C")
-        pdf.ln(1)
-      elif t == "bang" and b.get("cot"):
-        cols = b["cot"]
-        rows = b.get("hang", list())
-        hdrs = cols + (["Kiểm tra"] if notes else list())
-        pdf.set_font(font_name, "B", 8)
-        pdf.set_fill_color(230, 230, 230)
-        with pdf.table(text_align="LEFT", line_height=5) as tbl:
-          hr = tbl.row()
-          for h in hdrs:
-            hr.cell(clean_txt(h))
-          pdf.set_font(font_name, "", 8)
-          for r in rows:
-            vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
-            rn = str(vals[len(cols)]) if len(vals) > len(cols) else ""
-            row = tbl.row()
-            if notes and rn.strip():
-              pdf.set_fill_color(255, 242, 204)
+    for d in docs:
+        pdf.add_page()
+        for b in d.get("khoi_noi_dung", list()):
+            t = b.get("loai", "doan_van")
+            note = str(b.get("ghi_chu_loi", "")).strip()
+            if t == "tieu_de":
+                pdf.set_font(font_name, "B", 12)
+                pdf.multi_cell(0, 7, clean_txt(b.get("noi_dung", "")), align="C")
+                pdf.ln(1)
+            elif t == "bang" and b.get("cot"):
+                cols = b["cot"]
+                rows = b.get("hang", list())
+                hdrs = cols + (["Kiểm tra"] if notes else list())
+                pdf.set_font(font_name, "B", 8)
+                pdf.set_fill_color(230, 230, 230)
+                with pdf.table(text_align="LEFT", line_height=5) as tbl:
+                    hr = tbl.row()
+                    for h in hdrs:
+                        hr.cell(clean_txt(h))
+                    pdf.set_font(font_name, "", 8)
+                    for r in rows:
+                        vals = r if isinstance(r, list) else [r.get(c, "") for c in cols]
+                        rn = str(vals[len(cols)]) if len(vals) > len(cols) else ""
+                        row = tbl.row()
+                        if notes and rn.strip():
+                            pdf.set_fill_color(255, 242, 204)
+                        else:
+                            pdf.set_fill_color(255, 255, 255)
+                        for i in range(len(cols)):
+                            row.cell(clean_txt(vals[i]) if i < len(vals) else "")
+                        if notes:
+                            if rn.strip():
+                                pdf.set_text_color(156, 0, 6)
+                                row.cell(clean_txt(rn))
+                                pdf.set_text_color(0, 0, 0)
+                            else:
+                                row.cell("")
+                pdf.ln(3)
             else:
-              pdf.set_fill_color(255, 255, 255)
-            for i in range(len(cols)):
-              row.cell(clean_txt(vals[i]) if i < len(vals) else "")
-            if notes:
-              if rn.strip():
-                pdf.set_text_color(156, 0, 6)
-                row.cell(clean_txt(rn))
-                pdf.set_text_color(0, 0, 0)
-              else:
-                row.cell("")
-        pdf.ln(3)
-      else:
-        pdf.set_font(font_name, "", 10)
-        if notes and note:
-          pdf.set_fill_color(255, 242, 204)
-          pdf.multi_cell(
-              0, 6, clean_txt(f"{b.get('noi_dung', '')} [⚠️ {note}]"), fill=True
-          )
-        else:
-          pdf.multi_cell(0, 6, clean_txt(b.get("noi_dung", "")))
-        pdf.ln(1)
-  return bytes(pdf.output())
+                pdf.set_font(font_name, "", 10)
+                if notes and note:
+                    pdf.set_fill_color(255, 242, 204)
+                    pdf.multi_cell(0, 6, clean_txt(f"{b.get('noi_dung', '')} [⚠️ {note}]"), fill=True)
+                else:
+                    pdf.multi_cell(0, 6, clean_txt(b.get("noi_dung", "")))
+                pdf.ln(1)
+    return bytes(pdf.output())
 
 
 def audit_docs(client, docs, box, mode):
-  audited_docs = list()
-  for idx, d in enumerate(docs, 1):
-    box.info(
-        f"🔍 Bước 2/2: Đang kiểm tra nội dung của Tài liệu {idx}/{len(docs)}..."
-    )
-    if "bài tập" in mode.lower():
-      audit_prompt = (
-          "Bạn là giáo viên giỏi chuyên chấm bài tập và kiểm tra vở ghi chép"
-          " học sinh. Hãy rà soát từng dòng, từng bài làm và phép tính trong"
-          " JSON tài liệu dưới đây. Nếu phát hiện lỗi chính tả hoặc giải sai"
-          " kết quả toán học/kiến thức, hãy ghi rõ nhận xét và đáp án đúng vào"
-          " trường 'ghi_chu_loi' (với đoạn văn) hoặc phần tử cuối của hàng (với"
-          " bảng). Nếu làm đúng hoàn toàn thì để trống \"\". GIỮ NGUYÊN 100% nội"
-          " dung gốc ở trường 'noi_dung'.\nDữ liệu cần chấm:\n"
-          + json.dumps(d, ensure_ascii=False)
-      )
-    else:
-      audit_prompt = (
-          "Bạn là biên tập viên chính tả và chuyên gia thẩm định hồ sơ đất đai"
-          " tiếng Việt cực kỳ khắt khe. Hãy rà soát từng từ, từng con số trong"
-          " JSON tài liệu dưới đây và điền chi tiết TẤT CẢ lỗi phát hiện được"
-          " vào trường 'ghi_chu_loi' (với đoạn văn/tiêu đề) hoặc phần tử cuối"
-          " cùng của mỗi hàng (với bảng biểu — nhớ đảm bảo độ dài mỗi hàng"
-          " bằng số cột + 1). BẮT BUỘC soi kỹ 5 lỗi sau:\n"
-          "1. Lỗi chính tả tiếng Việt: sai dấu hỏi/ngã, sai phụ âm đầu (l/n,"
-          " s/x, tr/ch, r/d/gi, c/k/q), viết thiếu dấu, lặp từ, sai ngữ pháp.\n"
-          "2. Trùng lặp dữ liệu: trùng mã định danh / số thửa / STT trong cùng"
-          " bảng.\n"
-          "3. Số điện thoại: SĐT di động VN phải đủ 10 số và đúng đầu số phổ"
-          " biến 03, 05, 07, 08, 09.\n"
-          "4. CCCD & Ký hiệu đất: CCCD đủ 12 số (bắt đầu bằng 0), mã loại đất"
-          " đúng quy định (ONT, ODT, CLN, LUC, BHK, HNK, NTS, RSX...).\n"
-          "5. GIỮ NGUYÊN 100% nội dung gốc trong 'noi_dung' và các cột dữ"
-          ' liệu, chỉ ghi lỗi vào trường ghi chú (để trống "" nếu đúng).\n'
-          "Dữ liệu cần kiểm tra:\n"
-          + json.dumps(d, ensure_ascii=False)
-      )
-    res = call_gemini(client, [audit_prompt], box)
-    parsed = json.loads(res.text)
-    audited_docs.append(
-        parsed if (isinstance(parsed, dict) and "khoi_noi_dung" in parsed) else d
-    )
-  return audited_docs
+    audited_docs = list()
+    for idx, d in enumerate(docs, 1):
+        box.info(f"🔍 Bước 2/2: Đang kiểm tra nội dung của Tài liệu {idx}/{len(docs)}...")
+        if "bài tập" in mode.lower():
+            audit_prompt = (
+                "Bạn là giáo viên giỏi chuyên chấm bài tập và kiểm tra vở ghi chép học sinh. "
+                "Hãy rà soát từng dòng, từng bài làm và phép tính trong JSON tài liệu dưới đây. "
+                "Nếu phát hiện lỗi chính tả hoặc giải sai kết quả toán học/kiến thức, hãy ghi rõ nhận xét và đáp án đúng vào trường 'ghi_chu_loi' "
+                "(với đoạn văn) hoặc phần tử cuối của hàng (với bảng). Nếu làm đúng hoàn toàn thì để trống \"\". "
+                "GIỮ NGUYÊN 100% nội dung gốc ở trường 'noi_dung'.\nDữ liệu cần chấm:\n"
+                + json.dumps(d, ensure_ascii=False)
+            )
+        else:
+            audit_prompt = (
+                "Bạn là biên tập viên chính tả và chuyên gia thẩm định hồ sơ đất đai tiếng Việt cực kỳ khắt khe. "
+                "Hãy rà soát từng từ, từng con số trong JSON tài liệu dưới đây và điền chi tiết TẤT CẢ lỗi phát hiện được "
+                "vào trường 'ghi_chu_loi' (với đoạn văn/tiêu đề) hoặc phần tử cuối cùng của mỗi hàng (với bảng biểu — nhớ đảm bảo độ dài mỗi hàng bằng số cột + 1). "
+                "BẮT BUỘC soi kỹ 5 lỗi sau:\n"
+                "1. Lỗi chính tả tiếng Việt: sai dấu hỏi/ngã, sai phụ âm đầu (l/n, s/x, tr/ch, r/d/gi, c/k/q), viết thiếu dấu, lặp từ, sai ngữ pháp.\n"
+                "2. Trùng lặp dữ liệu: trùng mã định danh / số thửa / STT trong cùng bảng.\n"
+                "3. Số điện thoại: SĐT di động VN phải đủ 10 số và đúng đầu số phổ biến 03, 05, 07, 08, 09.\n"
+                "4. CCCD & Ký hiệu đất: CCCD đủ 12 số (bắt đầu bằng 0), mã loại đất đúng quy định (ONT, ODT, CLN, LUC, BHK, HNK, NTS, RSX...).\n"
+                '5. GIỮ NGUYÊN 100% nội dung gốc trong \'noi_dung\' và các cột dữ liệu, chỉ ghi lỗi vào trường ghi chú (để trống "" nếu đúng).\n'
+                "Dữ liệu cần kiểm tra:\n" + json.dumps(d, ensure_ascii=False)
+            )
+        res = call_gemini(client, [audit_prompt], box)
+        parsed = json.loads(res.text)
+        audited_docs.append(parsed if (isinstance(parsed, dict) and "khoi_noi_dung" in parsed) else d)
+    return audited_docs
 
 
 if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primary"):
-  if not api_key:
-    st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
-  elif not all_files:
-    st.warning("⚠️ Vui lòng tải lên file hoặc chụp ít nhất 1 ảnh tài liệu!")
-  else:
-    try:
-      client = genai.Client(api_key=api_key)
-      raw_docs = list()
-      total = len(all_files)
-      pbar = st.progress(0)
-      box = st.empty()
-      prompt = (
-          "Bạn là hệ thống OCR siêu chính xác. Hãy đọc NGUYÊN VĂN 100% mọi chữ"
-          " viết xuất hiện trong hình ảnh/tài liệu tiếng Việt này (bao gồm văn"
-          " bản đánh máy, chữ viết tay bằng bút mực/bút chì mờ trên giấy kẻ"
-          " ngang, công thức toán học và ký hiệu tập hợp). BẮT BUỘC trích xuất"
-          " toàn bộ nội dung có trong ảnh, tuyệt đối không trả về mảng rỗng"
-          " khi ảnh có chữ viết.\n"
-          "Quy tắc phân loại từng khối trong 'khoi_noi_dung':\n"
-          "- Tiêu đề/đề mục/quốc hiệu: loai='tieu_de'\n"
-          "- Đoạn văn bản, đề bài, lời giải, công thức viết tay:"
-          " loai='doan_van'\n"
-          "- Khung bảng có kẻ cột rõ ràng: loai='bang'\n"
-          "Chuyển ký hiệu toán học sang text chuẩn (x^2, ∈, ≤, ≥, √, ∅). Bỏ qua"
-          " chữ gạch xóa. Giữ nguyên bài làm hoặc lỗi chính tả gốc."
-      )
-           for idx, f in enumerate(all_files):
-        fname = getattr(f, "name", f"Camera_{idx+1}.jpg")
-        box.info(
-            f"🔄 Bước 1/2: Đang đọc nguyên văn file {idx+1}/{total}:"
-            f" **{fname}**..."
-        )
-        if fname.lower().endswith(".pdf"):
-          part = types.Part.from_bytes(
-              data=f.getvalue(), mime_type="application/pdf"
-          )
-        else:
-          img = ImageOps.exif_transpose(Image.open(f)).convert("RGB")
-          img.thumbnail((2400, 2400))
-          buf = io.BytesIO()
-          img.save(buf, format="JPEG", quality=92)
-          part = types.Part.from_bytes(
-              data=buf.getvalue(), mime_type="image/jpeg"
-          )
+    if not api_key:
+        st.error("⚠️ Vui lòng nhập Gemini API Key ở thanh bên trái!")
+    elif not all_files:
+        st.warning("⚠️ Vui lòng tải lên file hoặc chụp ít nhất 1 ảnh tài liệu!")
+    else:
+        try:
+            client = genai.Client(api_key=api_key)
+            raw_docs = list()
+            total = len(all_files)
+            pbar = st.progress(0)
+            box = st.empty()
+            prompt = (
+                "Bạn là hệ thống OCR siêu chính xác. Hãy đọc NGUYÊN VĂN 100% mọi chữ viết xuất hiện trong hình ảnh/tài liệu tiếng Việt này "
+                "(bao gồm văn bản đánh máy, chữ viết tay bằng bút mực/bút chì mờ trên giấy kẻ ngang, công thức toán học và ký hiệu tập hợp). "
+                "BẮT BUỘC trích xuất toàn bộ nội dung có trong ảnh, tuyệt đối không trả về mảng rỗng khi ảnh có chữ viết.\n"
+                "Quy tắc phân loại từng khối trong 'khoi_noi_dung':\n"
+                "- Tiêu đề/đề mục/quốc hiệu: loai='tieu_de'\n"
+                "- Đoạn văn bản, đề bài, lời giải, công thức viết tay: loai='doan_van'\n"
+                "- Khung bảng có kẻ cột rõ ràng: loai='bang'\n"
+                "Chuyển ký hiệu toán học sang text chuẩn (x^2, ∈, ≤, ≥, √, ∅). Bỏ qua chữ gạch xóa. Giữ nguyên bài làm hoặc lỗi chính tả gốc."
+            )
+            for idx, f in enumerate(all_files):
+                fname = getattr(f, "name", f"Camera_{idx+1}.jpg")
+                box.info(f"🔄 Bước 1/2: Đang đọc nguyên văn file {idx+1}/{total}: **{fname}**...")
+                if fname.lower().endswith(".pdf"):
+                    part = types.Part.from_bytes(data=f.getvalue(), mime_type="application/pdf")
+                else:
+                    img = ImageOps.exif_transpose(Image.open(f)).convert("RGB")
+                    img.thumbnail((2400, 2400))
+                    buf = io.BytesIO()
+                    img.save(buf, format="JPEG", quality=92)
+                    part = types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg")
 
-        res = call_gemini(client, [part, prompt], box)
-        raw = json.loads(res.text) if res.text else dict()
-        blocks = (
-            raw.get("khoi_noi_dung", list())
-            if isinstance(raw, dict)
-            else list()
-        )
+                res = call_gemini(client, [part, prompt], box)
+                raw = json.loads(res.text) if res.text else dict()
+                blocks = raw.get("khoi_noi_dung", list()) if isinstance(raw, dict) else list()
 
-        # Dự phòng: Nếu JSON schema trả về rỗng, đọc trực tiếp dạng văn bản thuần
-        if not blocks:
-          res_txt = client.models.generate_content(
-              model="gemini-3.8-flash",
-              contents=[
-                  part,
-                  (
-                      "Hãy chép lại nguyên văn toàn bộ chữ viết tay và công"
-                      " thức toán có trong ảnh này:"
-                  ),
-              ],
-          )
-          if res_txt.text and res_txt.text.strip():
-            blocks = [{
-                "loai": "doan_van",
-                "noi_dung": res_txt.text.strip(),
-                "ghi_chu_loi": "",
-            }]
+                if not blocks:
+                    res_txt = client.models.generate_content(
+                        model="gemini-3.8-flash",
+                        contents=[part, "Hãy chép lại nguyên văn toàn bộ chữ viết tay và công thức toán có trong ảnh này:"],
+                    )
+                    if res_txt.text and res_txt.text.strip():
+                        blocks = [{"loai": "doan_van", "noi_dung": res_txt.text.strip(), "ghi_chu_loi": ""}]
 
-        if blocks:
-          raw_docs.append({"ten_file": fname, "khoi_noi_dung": blocks})
-        pbar.progress((idx + 1) / total)
-        if idx < total - 1:
-          time.sleep(1.5)
+                if blocks:
+                    raw_docs.append({"ten_file": fname, "khoi_noi_dung": blocks})
+                pbar.progress((idx + 1) / total)
+                if idx < total - 1:
+                    time.sleep(1.5)
 
+            final_docs = smart_merge_docs(raw_docs)
 
-      final_docs = smart_merge_docs(raw_docs)
+            if not final_docs:
+                st.session_state["smart_docs"] = list()
+                box.warning("⚠️ Không tìm thấy nội dung chữ viết nào trong các file bạn đã tải lên!")
+            else:
+                if check_spell:
+                    final_docs = audit_docs(client, final_docs, box, doc_mode)
+                st.session_state["smart_docs"] = final_docs
+                st.session_state["dl_word"] = make_word(final_docs, check_spell)
+                st.session_state["dl_excel"] = make_excel(final_docs, check_spell)
+                st.session_state["dl_pdf"] = make_pdf(final_docs, check_spell)
+                box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra nội dung!")
 
-      if not final_docs:
-        st.session_state["smart_docs"] = list()
-        box.warning(
-            "⚠️ Không tìm thấy nội dung chữ viết nào trong các file bạn đã tải"
-            " lên!"
-        )
-      else:
-        if check_spell:
-          final_docs = audit_docs(client, final_docs, box, doc_mode)
-        st.session_state["smart_docs"] = final_docs
-        st.session_state["dl_word"] = make_word(final_docs, check_spell)
-        st.session_state["dl_excel"] = make_excel(final_docs, check_spell)
-        st.session_state["dl_pdf"] = make_pdf(final_docs, check_spell)
-        box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra nội dung!")
-    except Exception as e:
-      st.error(f"❌ Có lỗi xảy ra: {e}")
-
-if st.session_state.get("smart_docs"):
-  docs = st.session_state["smart_docs"]
-  c1, c2, c3 = st.columns(3)
-  if st.session_state.get("dl_word"):
-    c1.download_button(
-        "📥 Tải file Word (.docx)",
-        st.session_state["dl_word"],
-        "TaiLieu_Chuan.docx",
-        use_container_width=True,
-    )
-  if st.session_state.get("dl_excel"):
-    c2.download_button(
-        "📥 Tải file Excel (.xlsx)",
-        st.session_state["dl_excel"],
-        "TaiLieu_Chuan.xlsx",
-        use_container_width=True,
-    )
-  if st.session_state.get("dl_pdf"):
-    c3.download_button(
-        "📥 Tải file PDF (.pdf)",
-        st.session_state["dl_pdf"],
-        "TaiLieu_Chuan.pdf",
-        use_container_width=True,
-    )
-
-  with st.expander("👁️ Xem nhanh nội dung vừa số hóa", expanded=True):
-    for i, d in enumerate(docs, 1):
-      st.markdown(f"**--- Tài liệu {i} ---**")
-      for b in d.get("khoi_noi_dung", list()):
-        if b.get("loai") == "bang" and b.get("cot"):
-          rows_clean = [r[: len(b["cot"])] for r in b.get("hang", list())]
-          st.dataframe(
-              pd.DataFrame(rows_clean, columns=b["cot"]),
-              use_container_width=True,
-          )
-        else:
-          st.write(b.get("noi_dung", ""))
-
-  err_summary = list()
