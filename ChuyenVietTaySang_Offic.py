@@ -35,7 +35,7 @@ api_key = st.sidebar.text_input(
 with st.sidebar.expander(
     "❓ Hướng dẫn lấy mã API Key miễn phí", expanded=not bool(api_key)
 ):
- studio_url = "https://aistudio.google.com/api-keys?utm_source=google&utm_medium=cpc&utm_campaign=Cloud-SS-DR-AIS-FY26-global-gsem-1713578&utm_content=text-ad&utm_term=KW_ai%20studio&gad_source=1&gad_campaignid=23417416052&gbraid=0AAAAACn9t67bgPA_WuyNwyqHq0Ub4bvW4&gclid=EAIaIQobChMI7Krt4s_LmAMV88VMAh2WsQPBEAAYASAAEgLCs_D_BwE"
+    studio_url = "https://aistudio.google.com/api-keys?utm_source=google&utm_medium=cpc&utm_campaign=Cloud-SS-DR-AIS-FY26-global-gsem-1713578&utm_content=text-ad&utm_term=KW_ai%20studio&gad_source=1&gad_campaignid=23417416052&gbraid=0AAAAACn9t67bgPA_WuyNwyqHq0Ub4bvW4&gclid=EAIaIQobChMI7Krt4s_LmAMV88VMAh2WsQPBEAAYASAAEgLCs_D_BwE"
     st.markdown(
       f"1. Truy cập **[Google AI Studio]({studio_url})** và đăng nhập tài khoản"
       " Google.\n2. Bấm nút **Create API key** (Tạo khóa API).\n3. Chọn dự án"
