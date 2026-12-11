@@ -499,7 +499,7 @@ if st.button("🚀 BẮT ĐẦU SỐ HÓA & KIỂM TRA VĂN BẢN", type="primar
                 st.session_state["dl_word"] = make_word(final_docs, check_spell)
                 st.session_state["dl_excel"] = make_excel(final_docs, check_spell)
                 st.session_state["dl_pdf"] = make_pdf(final_docs, check_spell)
-                  box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra nội dung!")
+                box.success("✅ Hoàn tất số hóa nguyên văn & kiểm tra nội dung!")
     except Exception as e:
       st.error(f"❌ Có lỗi xảy ra: {e}")
 
